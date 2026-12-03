@@ -64,19 +64,6 @@
     --hairline: rgba(247, 233, 215, 0.14);
     --shadow: rgba(20, 10, 5, 0.4);
   }
-  :root[data-season="december"] {
-    --bg: #FAF6F0;
-    --surface: #F3ECE3;
-    --surface-2: #EDE2D6;
-    --ink: #2A2620;
-    --ink-soft: #8A7A6E;
-    --ink-faint: #A99C8D;
-    --accent: #C0392B;
-    --good: #2F6E4F;
-    --over: #942F22;
-    --hairline: rgba(42, 38, 32, 0.12);
-    --shadow: rgba(120, 100, 80, 0.18);
-  }
   :root[data-season="summer"] {
     --bg: #FFF3D6;
     --surface: #FCEAC2;
@@ -113,9 +100,7 @@
   /* ---- Seasonal decoration: a subtle glow + scattered accents behind
      the header/hero, negative z-index so it never sits above content ---- */
   :root[data-season="halloween"] .page::before,
-  :root[data-season="halloween"] .page::after,
-  :root[data-season="december"] .page::before,
-  :root[data-season="december"] .page::after {
+  :root[data-season="halloween"] .page::after {
     content: '';
     position: absolute;
     z-index: -1;
@@ -137,19 +122,120 @@
       radial-gradient(ellipse 2.5px 5px at 50% 10%, #4E3418 0%, #4E3418 85%, transparent 86%),
       radial-gradient(ellipse 16px 12px at 50% 62%, #F09030 0%, #E8730A 65%, transparent 66%);
   }
-  :root[data-season="december"] .page::before {
-    top: 0; left: 0; right: 0; height: 230px;
-    background:
-      radial-gradient(circle at 50% 4%, rgba(192, 57, 43, 0.12), transparent 42%),
-      radial-gradient(circle at 14% 14%, #C0392B 0 2.5px, transparent 3.5px),
-      radial-gradient(ellipse 2px 3px at 17% 10%, #2F6E4F 0%, #2F6E4F 85%, transparent 86%),
-      radial-gradient(circle at 82% 30%, #C0392B 0 2.5px, transparent 3.5px),
-      radial-gradient(ellipse 2px 3px at 85% 26%, #2F6E4F 0%, #2F6E4F 85%, transparent 86%),
-      radial-gradient(circle at 60% 12%, #C0392B 0 2px, transparent 3px);
+  /* ---- December: white, red, green and gold ---- */
+  :root[data-season="december"] {
+    --bg: #FFFCF8;
+    --surface: #FFF9F3;
+    --surface-2: #F8EBDD;
+    --ink: #2A2620;
+    --ink-soft: #6A5C50;
+    --ink-faint: #85776B;
+    --accent: #BE3127;
+    --good: #1B5E3C;
+    --over: #8E241B;
+    --gold: #C9A227;
+    --gold-soft: rgba(201, 162, 39, 0.5);
+    --hairline: rgba(42, 38, 32, 0.12);
+    --shadow: rgba(120, 100, 80, 0.18);
   }
-  :root[data-season="december"] .page::after {
-    top: 64px; left: 18px; right: 18px; height: 1px;
-    background: repeating-linear-gradient(90deg, #C0392B 0 8px, #2F6E4F 8px 16px, transparent 16px 20px);
+  :root[data-season="december"] body { background: transparent; }
+  /* a slowly drifting wash of white, red, green and gold behind everything */
+  :root[data-season="december"] body::before {
+    content: '';
+    position: fixed; inset: -25%;
+    z-index: -2; pointer-events: none;
+    background:
+      radial-gradient(60% 45% at 12% 10%, rgba(206, 52, 44, 0.32), transparent 70%),
+      radial-gradient(55% 40% at 92% 22%, rgba(32, 126, 80, 0.3), transparent 70%),
+      radial-gradient(50% 40% at 68% 52%, rgba(255, 255, 255, 0.95), transparent 75%),
+      radial-gradient(60% 45% at 8% 62%, rgba(32, 126, 80, 0.24), transparent 70%),
+      radial-gradient(55% 42% at 88% 90%, rgba(206, 52, 44, 0.28), transparent 70%),
+      radial-gradient(40% 30% at 45% 80%, rgba(214, 168, 60, 0.28), transparent 70%),
+      linear-gradient(180deg, #FFFFFF, #FFF5F0);
+    animation: xmas-field 42s ease-in-out infinite alternate;
+    will-change: transform;
+  }
+  @keyframes xmas-field {
+    0% { transform: translate(-5%, 3%) rotate(-4deg) scale(1.05); }
+    50% { transform: translate(4%, -2%) rotate(3deg) scale(1.12); }
+    100% { transform: translate(6%, 5%) rotate(7deg) scale(1.06); }
+  }
+  /* snow and confetti: behind the page, never in the way of taps */
+  .xmas-layer { position: fixed; inset: 0; z-index: -1; pointer-events: none; overflow: hidden; }
+  .xmas-layer .flake, .xmas-layer .confetti { position: absolute; top: -16px; display: block; animation: xmas-fall linear infinite; }
+  .xmas-layer .flake b { display: block; border-radius: 50%; background: radial-gradient(circle at 35% 35%, #fff 0 45%, rgba(255, 255, 255, 0.85) 75%);
+    box-shadow: 0 0 0 1px rgba(150, 175, 195, 0.5), 0 0 5px rgba(255, 255, 255, 0.95); animation: xmas-sway ease-in-out infinite alternate; }
+  .xmas-layer .confetti { animation-name: xmas-fall-fast; }
+  .xmas-layer .confetti b { display: block; width: 6px; height: 10px; border-radius: 1px; animation: xmas-flutter linear infinite; }
+  @keyframes xmas-fall { to { transform: translateY(112vh); } }
+  @keyframes xmas-fall-fast { to { transform: translateY(112vh); } }
+  @keyframes xmas-sway { from { transform: translateX(-14px); } to { transform: translateX(14px); } }
+  @keyframes xmas-flutter { from { transform: rotate(0deg) translateX(-6px); } to { transform: rotate(360deg) translateX(6px); } }
+
+  /* string of lights along the top edge */
+  .xmas-lights, .xmas-scene, .xmas-greeting { display: none; }
+  :root[data-season="december"] .xmas-lights {
+    display: block; position: absolute; top: env(safe-area-inset-top, 0px); left: 0; right: 0; height: 40px;
+    z-index: 0; pointer-events: none; overflow: hidden;
+  }
+  .xmas-lights svg { width: 100%; height: 100%; display: block; }
+  .xl-bulb { animation: xl-twinkle 2.2s ease-in-out infinite; }
+  @keyframes xl-twinkle { 0%, 100% { opacity: 1; } 50% { opacity: 0.45; } }
+  :root[data-season="december"] header { padding-top: calc(max(20px, env(safe-area-inset-top)) + 30px); position: relative; z-index: 1; }
+
+  /* the capybara in a Santa hat replaces the pumpkin */
+  :root[data-season="december"] .hero > .hero-pumpkin { display: block; top: -14px; right: 10px; width: 104px; height: 77px; }
+  :root[data-season="december"] .hero-amount,
+  :root[data-season="december"] .hero-sub { max-width: calc(100% - 112px); }
+  @media (max-width: 380px) {
+    :root[data-season="december"] .hero > .hero-pumpkin { width: 84px; height: 62px; right: 8px; }
+    :root[data-season="december"] .hero-amount,
+    :root[data-season="december"] .hero-sub { max-width: calc(100% - 92px); }
+  }
+  @media (max-width: 339px) {
+    :root[data-season="december"] .hero > .hero-pumpkin { display: none; }
+    :root[data-season="december"] .hero-amount,
+    :root[data-season="december"] .hero-sub { max-width: none; }
+  }
+  :root[data-season="december"] .hero-pumpkin svg { animation: xmas-bob 3.2s ease-in-out infinite; transform-origin: 50% 90%; }
+  @keyframes xmas-bob { 0%, 100% { transform: translateY(0) rotate(0deg); } 50% { transform: translateY(-3px) rotate(-1.2deg); } }
+  :root[data-season="december"] .hero {
+    border-bottom: 2px solid transparent;
+    border-image: linear-gradient(90deg, transparent, #C9A227 18%, #BE3127 50%, #C9A227 82%, transparent) 1;
+  }
+  :root[data-season="december"] .xmas-greeting:not([hidden]) {
+    display: block; margin: 0 0 2px; font-family: 'Source Serif 4', Georgia, serif; font-style: italic; font-size: 17px; font-weight: 600;
+    color: #A8851A; letter-spacing: 0.02em;
+  }
+
+  /* the snowy scene at the bottom of the page */
+  :root[data-season="december"] .xmas-scene { display: block; margin: 8px 0 0; padding: 0; pointer-events: none; line-height: 0; }
+  .xmas-scene svg { width: 100%; height: auto; display: block; }
+  .xs-star { animation: xs-glow 2.6s ease-in-out infinite; transform-box: fill-box; transform-origin: center; }
+  @keyframes xs-glow { 0%, 100% { transform: scale(1); opacity: 1; } 50% { transform: scale(1.12); opacity: 0.8; } }
+  .xs-light { animation: xl-twinkle 1.9s ease-in-out infinite; }
+  .xs-nose { animation: xs-nose 1.8s ease-in-out infinite; }
+  @keyframes xs-nose { 0%, 100% { filter: drop-shadow(0 0 1px #FF3B30); } 50% { filter: drop-shadow(0 0 5px #FF3B30); } }
+  .xs-wave { transform-box: fill-box; transform-origin: 0% 100%; animation: xs-wave 2.4s ease-in-out infinite; }
+  @keyframes xs-wave { 0%, 100% { transform: rotate(0deg); } 50% { transform: rotate(-14deg); } }
+
+  /* gold touches */
+  :root[data-season="december"] .panel,
+  :root[data-season="december"] .bucket-card,
+  :root[data-season="december"] .trend-chart,
+  :root[data-season="december"] .pace-block,
+  :root[data-season="december"] .stat,
+  :root[data-season="december"] .signin-banner { box-shadow: inset 0 0 0 1px var(--gold-soft), 0 2px 10px rgba(150, 40, 30, 0.07); }
+  :root[data-season="december"] .btn-primary { background: linear-gradient(180deg, #CC3B30, #A52A23); color: #fff; box-shadow: inset 0 0 0 1px #DDB84C, 0 2px 6px rgba(150, 30, 25, 0.25); }
+  :root[data-season="december"] .profile-switch button[aria-pressed="true"],
+  :root[data-season="december"] .add-tabs button.active { background: linear-gradient(180deg, #CC3B30, #A52A23); color: #fff; box-shadow: inset 0 0 0 1px #DDB84C; }
+  :root[data-season="december"] .panel h2::before { content: '\2726\00a0'; color: var(--gold); }
+  :root[data-season="december"] .day-head { border-bottom-color: var(--gold-soft); }
+
+  @media (prefers-reduced-motion: reduce) {
+    :root[data-season="december"] body::before { animation: none; }
+    .xmas-layer { display: none; }
+    .xl-bulb, .xs-star, .xs-light, .xs-nose, .xs-wave, .hero-pumpkin svg { animation: none !important; }
   }
 
   /* ---- Header ---- */
@@ -160,7 +246,8 @@
     justify-content: space-between;
     gap: 12px;
   }
-  .date-label { font-size: 13px; color: var(--ink-soft); letter-spacing: 0.02em; margin: 0; }
+  header > div:first-child { min-width: 0; }
+  .date-label { font-size: 13px; color: var(--ink-soft); letter-spacing: 0.02em; margin: 0; overflow-wrap: anywhere; }
   .profile-row { padding: 6px 20px 10px; }
   .profile-switch {
     display: flex; gap: 2px; padding: 2px; border-radius: 22px; background: var(--surface-2);
@@ -556,6 +643,7 @@
 </head>
 <body>
 <div class="page">
+  <div class="xmas-lights" id="xmasLights" aria-hidden="true"></div>
 
   <header>
     <div>
@@ -600,6 +688,7 @@
   <div id="historyView">
     <div class="hero">
       <div class="hero-pumpkin" id="heroPumpkin" aria-hidden="true"></div>
+      <p class="xmas-greeting" id="xmasGreeting" hidden>God Jul! 🎄🎁</p>
       <p class="hero-amount mono" id="heroAmount">0,00 kr</p>
       <p class="hero-sub neutral" id="heroSub">Set your daily allowance to get started</p>
       <div class="streak-badge" id="streakBadge" hidden></div>
@@ -609,6 +698,8 @@
   </div>
 
   <div class="analysis" id="analysisView" hidden></div>
+
+  <div class="xmas-scene" id="xmasScene" aria-hidden="true"></div>
 </div>
 <div class="capybara-lightbox" id="capybaraLightbox" hidden></div>
 <input type="file" id="scanFile" accept="image/*" style="display:none;">
@@ -677,7 +768,7 @@
     if (pct >= 60) return 'sunglasses';
     return 'plain';
   }
-  var APP_VERSION = '3.18';
+  var APP_VERSION = '3.19';
   var state = {
     entries: [], allowance: null, categories: [], monthStartDay: 1, view: 'history',
     buckets: { trackingStart: null, funTarget: null, funNote: '', settlements: [], transfers: [] }, badges: [],
@@ -1698,10 +1789,218 @@
       eyes + '<path d="M46 60 L54 60 L50 53 Z" fill="' + face + '"/>' + mouth + '</svg>';
   }
 
+  // ---------------------------------------------------------------
+  // December: Santa-hatted capybara, a string of lights, a snowy
+  // scene with Santa, tree, gifts and a reindeer, falling snow and
+  // (on the 24th) gold confetti. Everything is drawn here as SVG/CSS:
+  // nothing is downloaded, and it all sits behind the content.
+  // ---------------------------------------------------------------
+  function xmasCapybaraSvg(mood) {
+    var shocked = mood === 'shocked';
+    var dark = '#2A2620';
+    var eye = shocked
+      ? '<circle cx="100" cy="41" r="5" fill="#fff" stroke="' + dark + '" stroke-width="1.2"/><circle cx="101" cy="41" r="2.6" fill="' + dark + '"/>'
+      : '<ellipse cx="100" cy="41" rx="3" ry="3.4" fill="' + dark + '"/><circle cx="101" cy="39.6" r="1.1" fill="#fff"/>';
+    var mouth = shocked
+      ? '<ellipse cx="113" cy="58" rx="2.8" ry="3.6" fill="' + dark + '"/>'
+      : '<path d="M107 56 Q112.5 61.5 118.5 55.5" fill="none" stroke="' + dark + '" stroke-width="1.6" stroke-linecap="round"/>';
+    var cheek = shocked
+      ? '<path d="M86 35 Q83.5 40 86 42.5 Q88.5 40 86 35Z" fill="#7EC8F0"/>'
+      : '<circle cx="105" cy="49.5" r="4" fill="#F28B82" opacity="0.45"/>';
+    var tilt = shocked ? ' transform="rotate(-9 92 27)"' : '';
+    var stripe = function (x) { return '<path d="M' + x + ' 63 l5 -1.6 l1.8 9.6 l-5 1.6z" fill="#fff"/>'; };
+    return '<svg viewBox="0 0 130 96" data-mood="' + mood + '" xmlns="http://www.w3.org/2000/svg" focusable="false">' +
+      '<ellipse cx="62" cy="91" rx="48" ry="4.5" fill="rgba(60,40,30,0.14)"/>' +
+      '<rect x="22" y="72" width="11" height="18" rx="5" fill="#8B6239"/><rect x="44" y="74" width="11" height="16" rx="5" fill="#8B6239"/>' +
+      '<rect x="64" y="74" width="11" height="16" rx="5" fill="#8B6239"/><rect x="82" y="72" width="11" height="18" rx="5" fill="#8B6239"/>' +
+      '<ellipse cx="52" cy="58" rx="38" ry="22" fill="#B98A5E"/><ellipse cx="50" cy="69" rx="24" ry="9" fill="#E4C9A5"/>' +
+      '<circle cx="80" cy="31" r="6" fill="#8B6239"/><circle cx="94" cy="46" r="21" fill="#B98A5E"/>' +
+      '<ellipse cx="111" cy="52" rx="11" ry="8.5" fill="#D8B48C"/><ellipse cx="118" cy="50" rx="3.2" ry="2.4" fill="' + dark + '"/>' +
+      eye + cheek + mouth +
+      // scarf with a hanging end
+      '<path d="M71 60 Q90 75 111 62 L109 72 Q90 84 69 70 Z" fill="#C0392B"/>' + stripe(77) + stripe(88) + stripe(99) +
+      '<path d="M74 71 L87 73 L90 91 L77 89 Z" fill="#C0392B"/><path d="M76 79 L88.5 81 L89 84 L76.5 82Z" fill="#fff"/>' +
+      '<rect x="77" y="89" width="13" height="3.5" rx="1" fill="#D9B44A"/>' +
+      // Santa hat
+      '<g' + tilt + '>' +
+      '<path d="M73 27 C74 10 90 0 112 7 C107 9 105 15 107 27 Z" fill="#C0392B"/>' +
+      '<path d="M74 24 C75 14 84 6 97 3.5" fill="none" stroke="#8E241B" stroke-width="2" opacity="0.45"/>' +
+      '<ellipse cx="91" cy="27.5" rx="21" ry="5.6" fill="#fff" stroke="#E6DDCF" stroke-width="1"/>' +
+      '<circle cx="113" cy="8" r="6.5" fill="#fff" stroke="#E6DDCF" stroke-width="1"/>' +
+      '<circle cx="88" cy="15" r="1.7" fill="#D9B44A"/><circle cx="99" cy="11" r="1.3" fill="#fff"/><circle cx="95" cy="19" r="1.1" fill="#fff"/>' +
+      '</g>' +
+      '</svg>';
+  }
+
+  function xmasLightsSvg() {
+    var colors = ['#E03C31', '#2FAE6B', '#F0B429', '#FFF1D0'];
+    var swags = 5, w = 92, parts = '', bulbs = '', n = 0;
+    function q(p0, p1, p2, t) { var u = 1 - t; return u * u * p0 + 2 * u * t * p1 + t * t * p2; }
+    var path = 'M-10 3';
+    for (var s = 0; s < swags + 1; s++) {
+      var x0 = -10 + s * w, x1 = x0 + w / 2, x2 = x0 + w;
+      path += ' Q' + x1 + ' 30 ' + x2 + ' 4';
+      for (var k = 1; k <= 3; k++) {
+        var t = k / 4;
+        var bx = q(x0, x1, x2, t), by = q(4, 30, 4, t);
+        var c = colors[n % colors.length];
+        bulbs += '<g class="xl-bulb" style="animation-delay:' + (-(n * 0.53) % 3).toFixed(2) + 's;animation-duration:' + (1.7 + (n % 3) * 0.5).toFixed(1) + 's">' +
+          '<circle cx="' + bx.toFixed(1) + '" cy="' + (by + 8).toFixed(1) + '" r="7.5" fill="' + c + '" opacity="0.28"/>' +
+          '<rect x="' + (bx - 1.7).toFixed(1) + '" y="' + (by - 0.5).toFixed(1) + '" width="3.4" height="4" fill="#7A6A4F"/>' +
+          '<ellipse cx="' + bx.toFixed(1) + '" cy="' + (by + 7).toFixed(1) + '" rx="3.4" ry="4.6" fill="' + c + '"/>' +
+          '<ellipse cx="' + (bx - 1).toFixed(1) + '" cy="' + (by + 5.4).toFixed(1) + '" rx="1" ry="1.6" fill="#fff" opacity="0.75"/></g>';
+        n++;
+      }
+    }
+    return '<svg viewBox="0 0 460 40" preserveAspectRatio="xMidYMin slice" xmlns="http://www.w3.org/2000/svg" focusable="false">' +
+      '<path d="' + path + '" fill="none" stroke="#5E4C34" stroke-width="1.4"/>' + bulbs + parts + '</svg>';
+  }
+
+  function xmasGift(x, y, w, h, box, ribbon) {
+    var cx = x + w / 2;
+    return '<rect x="' + x + '" y="' + y + '" width="' + w + '" height="' + h + '" rx="2" fill="' + box + '"/>' +
+      '<rect x="' + x + '" y="' + y + '" width="' + w + '" height="' + Math.max(3, h * 0.18) + '" rx="2" fill="#000" opacity="0.12"/>' +
+      '<rect x="' + (cx - 2.2) + '" y="' + y + '" width="4.4" height="' + h + '" fill="' + ribbon + '"/>' +
+      '<rect x="' + x + '" y="' + (y + h * 0.42) + '" width="' + w + '" height="4" fill="' + ribbon + '"/>' +
+      '<ellipse cx="' + (cx - 4.2) + '" cy="' + (y - 2) + '" rx="4.6" ry="3" fill="' + ribbon + '" transform="rotate(-20 ' + (cx - 4.2) + ' ' + (y - 2) + ')"/>' +
+      '<ellipse cx="' + (cx + 4.2) + '" cy="' + (y - 2) + '" rx="4.6" ry="3" fill="' + ribbon + '" transform="rotate(20 ' + (cx + 4.2) + ' ' + (y - 2) + ')"/>' +
+      '<circle cx="' + cx + '" cy="' + (y - 1.4) + '" r="2.2" fill="' + ribbon + '" stroke="#00000022" stroke-width="0.6"/>';
+  }
+
+  function xmasSceneSvg() {
+    var g = '#2F6E4F', gl = '#3C8A60', gd = '#245A40', gold = '#E0B040', red = '#D8392E';
+    var tx = 232;
+    function tier(bottom, half, h, fill) {
+      return '<path d="M' + (tx - half) + ' ' + bottom + ' Q' + tx + ' ' + (bottom + 9) + ' ' + (tx + half) + ' ' + bottom + ' L' + tx + ' ' + (bottom - h) + ' Z" fill="' + fill + '"/>' +
+        '<path d="M' + (tx - half) + ' ' + bottom + ' Q' + tx + ' ' + (bottom + 9) + ' ' + tx + ' ' + (bottom - h) + ' Z" fill="#000" opacity="0.1"/>';
+    }
+    var ornaments = [[-30, 112, red], [-8, 119, gold], [20, 111, '#fff'], [36, 120, red], [-20, 92, gold], [6, 88, red], [24, 96, '#fff'], [-10, 68, red], [10, 63, gold]];
+    var orn = ornaments.map(function (o, i) {
+      return '<circle cx="' + (tx + o[0]) + '" cy="' + o[1] + '" r="3.6" fill="' + o[2] + '" stroke="#00000022" stroke-width="0.6"/>' +
+        '<circle cx="' + (tx + o[0] - 1.1) + '" cy="' + (o[1] - 1.2) + '" r="1" fill="#fff" opacity="0.8"/>';
+    }).join('');
+    var lights = [[-38, 120], [-16, 106], [14, 124], [30, 104], [-26, 84], [0, 100], [16, 82], [-6, 78], [4, 52], [-8, 56], [10, 70]].map(function (p, i) {
+      return '<circle class="xs-light" style="animation-delay:' + (-i * 0.45).toFixed(2) + 's" cx="' + (tx + p[0]) + '" cy="' + p[1] + '" r="2.2" fill="#FFE27A"/>';
+    }).join('');
+    var star = '<g class="xs-star"><path d="M' + tx + ' 20 L' + (tx + 3.6) + ' 29 L' + (tx + 13) + ' 29.4 L' + (tx + 5.6) + ' 35.2 L' + (tx + 8.2) + ' 44.4 L' + tx + ' 39 L' + (tx - 8.2) + ' 44.4 L' + (tx - 5.6) + ' 35.2 L' + (tx - 13) + ' 29.4 L' + (tx - 3.6) + ' 29 Z" fill="#F2C94C" stroke="#C9A227" stroke-width="1" stroke-linejoin="round"/></g>';
+    var tree = '<rect x="' + (tx - 6) + '" y="126" width="12" height="12" fill="#6B4423"/>' +
+      tier(126, 46, 42, g) + tier(100, 37, 38, gl) + tier(76, 28, 36, g) +
+      '<path d="M' + (tx - 40) + ' 118 Q' + (tx - 14) + ' 128 ' + tx + ' 116 T' + (tx + 40) + ' 116" fill="none" stroke="' + gold + '" stroke-width="1.8"/>' +
+      '<path d="M' + (tx - 31) + ' 94 Q' + (tx - 8) + ' 103 ' + tx + ' 92 T' + (tx + 31) + ' 92" fill="none" stroke="' + gold + '" stroke-width="1.6"/>' +
+      '<path d="M' + (tx - 22) + ' 70 Q' + (tx - 6) + ' 77 ' + tx + ' 68 T' + (tx + 22) + ' 68" fill="none" stroke="' + gold + '" stroke-width="1.4"/>' +
+      orn + lights + star;
+
+    // Santa, waving, with a sack of presents
+    var santa = '<g>' +
+      '<ellipse cx="62" cy="146" rx="30" ry="4" fill="#6A7F95" opacity="0.18"/>' +
+      '<ellipse cx="26" cy="128" rx="15" ry="17" fill="#8B5A2B"/><path d="M17 114 Q26 108 35 114" fill="none" stroke="' + gold + '" stroke-width="2.4"/>' +
+      '<g transform="translate(18 100)"><rect width="9" height="9" rx="1.5" fill="' + red + '"/><rect x="3.7" width="1.6" height="9" fill="' + gold + '"/></g>' +
+      '<g transform="translate(26 103) rotate(12)"><rect width="8" height="8" rx="1.5" fill="#2F8F5B"/><rect x="3.2" width="1.6" height="8" fill="' + gold + '"/></g>' +
+      '<rect x="48" y="138" width="15" height="9" rx="3.5" fill="#2A2620"/><rect x="68" y="138" width="15" height="9" rx="3.5" fill="#2A2620"/>' +
+      '<path d="M50 140 Q47 106 58 97 Q70 91 82 98 Q92 108 88 140 Z" fill="#C0392B"/>' +
+      '<rect x="48" y="133" width="42" height="9" rx="4.5" fill="#fff"/>' +
+      '<rect x="50" y="116" width="38" height="6.5" fill="#2A2620"/><rect x="63" y="115" width="12" height="8.5" rx="1.5" fill="#D9B44A"/><rect x="66" y="117.5" width="6" height="3.5" fill="#2A2620"/>' +
+      '<rect x="66" y="98" width="5" height="18" fill="#fff"/>' +
+      '<g class="xs-wave"><path d="M84 104 Q98 96 104 82" fill="none" stroke="#C0392B" stroke-width="9" stroke-linecap="round"/><circle cx="105" cy="79" r="5.6" fill="#fff"/></g>' +
+      '<path d="M54 106 Q48 116 52 124" fill="none" stroke="#C0392B" stroke-width="9" stroke-linecap="round"/><circle cx="52" cy="126" r="5" fill="#fff"/>' +
+      '<circle cx="69" cy="86" r="12" fill="#F6C9A8"/>' +
+      '<path d="M57 86 Q59 108 69 110 Q79 108 81 86 Q75 95 69 95 Q63 95 57 86Z" fill="#fff"/>' +
+      '<ellipse cx="69" cy="90" rx="8" ry="3.2" fill="#fff"/><circle cx="69" cy="87.6" r="2.4" fill="#E88A7A"/>' +
+      '<circle cx="64.5" cy="82.5" r="1.4" fill="#2A2620"/><circle cx="73.5" cy="82.5" r="1.4" fill="#2A2620"/>' +
+      '<path d="M56 82 Q57 62 77 58 Q74 67 81 82 Z" fill="#C0392B"/><ellipse cx="69" cy="82" rx="14" ry="4.4" fill="#fff"/><circle cx="78" cy="58" r="4.8" fill="#fff"/>' +
+      '</g>';
+
+    // Reindeer with a glowing red nose
+    var deer = '<g>' +
+      '<ellipse cx="402" cy="147" rx="34" ry="4" fill="#6A7F95" opacity="0.18"/>' +
+      '<rect x="378" y="128" width="5" height="19" rx="2" fill="#7A5230"/><rect x="388" y="130" width="5" height="17" rx="2" fill="#7A5230"/>' +
+      '<rect x="410" y="130" width="5" height="17" rx="2" fill="#7A5230"/><rect x="420" y="128" width="5" height="19" rx="2" fill="#7A5230"/>' +
+      '<rect x="377.5" y="144" width="6" height="3.4" rx="1.4" fill="#2A2620"/><rect x="387.5" y="144" width="6" height="3.4" rx="1.4" fill="#2A2620"/><rect x="409.5" y="144" width="6" height="3.4" rx="1.4" fill="#2A2620"/><rect x="419.5" y="144" width="6" height="3.4" rx="1.4" fill="#2A2620"/>' +
+      '<ellipse cx="400" cy="122" rx="29" ry="15" fill="#9A6B3F"/><ellipse cx="402" cy="129" rx="20" ry="7" fill="#D9B98C"/>' +
+      '<path d="M372 118 Q364 114 366 108 Q372 112 376 114Z" fill="#fff"/>' +
+      '<path d="M416 114 Q424 96 436 90 L444 98 Q432 104 426 124 Z" fill="#9A6B3F"/>' +
+      '<path d="M418 112 L432 100" stroke="#2F8F5B" stroke-width="6" stroke-linecap="round"/><path d="M420 110 L434 98" stroke="#fff" stroke-width="1.6" stroke-dasharray="3 4"/>' +
+      '<circle cx="424" cy="108" r="3.2" fill="' + gold + '"/>' +
+      '<ellipse cx="441" cy="93" rx="12" ry="9" fill="#9A6B3F" transform="rotate(20 441 93)"/>' +
+      '<ellipse cx="450" cy="98" rx="6.5" ry="5" fill="#D9B98C" transform="rotate(20 450 98)"/>' +
+      '<circle class="xs-nose" cx="455" cy="99" r="3.8" fill="#FF3B30"/><circle cx="454" cy="98" r="1.2" fill="#fff" opacity="0.7"/>' +
+      '<circle cx="441" cy="90" r="2" fill="#2A2620"/><circle cx="441.7" cy="89.3" r="0.7" fill="#fff"/>' +
+      '<ellipse cx="432" cy="84" rx="3.4" ry="6" fill="#7A5230" transform="rotate(-25 432 84)"/>' +
+      '<g stroke="#6B4423" stroke-width="2.6" stroke-linecap="round" fill="none">' +
+      '<path d="M436 84 L432 66 M432 66 L424 60 M432 66 L434 55 M434 55 L441 52"/><path d="M442 85 L448 68 M448 68 L456 64 M448 68 L447 57"/></g>' +
+      '</g>';
+
+    var defs = '<defs><linearGradient id="xsHill1" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#E3EDF5"/><stop offset="0.6" stop-color="#E3EDF5" stop-opacity="0.8"/><stop offset="1" stop-color="#E3EDF5" stop-opacity="0"/></linearGradient>' +
+      '<linearGradient id="xsHill2" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFFFFF"/><stop offset="0.65" stop-color="#FFFFFF" stop-opacity="0.95"/><stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/></linearGradient></defs>';
+    var hill1 = '<path d="M0 124 Q70 104 150 120 T300 114 T460 120 L460 160 L0 160 Z" fill="url(#xsHill1)"/>';
+    var hill2 = '<path d="M0 136 Q90 118 190 134 T340 128 T460 134 L460 160 L0 160 Z" fill="url(#xsHill2)"/>' +
+      '<path d="M0 136 Q90 118 190 134 T340 128 T460 134" fill="none" stroke="#C9D8E4" stroke-width="1.2"/>';
+    var gifts = xmasGift(150, 132, 22, 16, red, gold) + xmasGift(172, 138, 16, 10, '#2F8F5B', '#F2C94C') +
+      xmasGift(278, 130, 20, 18, '#2F6E4F', red) + xmasGift(298, 137, 17, 11, '#F2C94C', red) + xmasGift(268, 140, 11, 8, '#FFFFFF', red);
+    var flakes = '';
+    [[20, 20], [60, 44], [110, 12], [150, 36], [330, 22], [372, 48], [420, 16], [300, 56], [190, 22], [90, 70]].forEach(function (p) {
+      flakes += '<circle cx="' + p[0] + '" cy="' + p[1] + '" r="2" fill="#fff" stroke="#BCD0E0" stroke-width="0.8"/>';
+    });
+    return '<svg viewBox="0 0 460 160" xmlns="http://www.w3.org/2000/svg" focusable="false">' +
+      defs + flakes + hill1 + hill2 + santa + tree + gifts + deer + '</svg>';
+  }
+
+  // Snow (and gold confetti on the 24th) in a layer behind the page.
+  function buildXmasLayer(layer, confetti) {
+    var html = '';
+    var i, size, dur;
+    for (i = 0; i < 26; i++) {
+      size = 4 + Math.random() * 6;
+      dur = 12 + Math.random() * 14;
+      html += '<i class="flake" style="left:' + (Math.random() * 100).toFixed(1) + '%;animation-duration:' + dur.toFixed(1) + 's;animation-delay:' + (-Math.random() * dur).toFixed(1) + 's;opacity:' + (0.55 + Math.random() * 0.4).toFixed(2) + '">' +
+        '<b style="width:' + size.toFixed(1) + 'px;height:' + size.toFixed(1) + 'px;animation-duration:' + (3 + Math.random() * 4).toFixed(1) + 's"></b></i>';
+    }
+    if (confetti) {
+      var palette = ['#D9A92B', '#E8C45A', '#C0392B', '#2F8F5B', '#FFFFFF'];
+      for (i = 0; i < 34; i++) {
+        dur = 6 + Math.random() * 7;
+        html += '<i class="confetti" style="left:' + (Math.random() * 100).toFixed(1) + '%;animation-duration:' + dur.toFixed(1) + 's;animation-delay:' + (-Math.random() * dur).toFixed(1) + 's">' +
+          '<b style="background:' + palette[i % palette.length] + ';animation-duration:' + (1.2 + Math.random() * 1.8).toFixed(1) + 's"></b></i>';
+      }
+    }
+    layer.innerHTML = html;
+  }
+
+  function applyXmasDecor() {
+    var on = document.documentElement.getAttribute('data-season') === 'december';
+    var eve = on && new Date().getDate() === 24;
+    var layer = document.getElementById('xmasLayer');
+    var lights = document.getElementById('xmasLights');
+    var scene = document.getElementById('xmasScene');
+    var greeting = document.getElementById('xmasGreeting');
+    if (greeting) greeting.hidden = !eve;
+    if (!on) {
+      if (layer) layer.remove();
+      if (lights) lights.innerHTML = '';
+      if (scene) scene.innerHTML = '';
+      return;
+    }
+    if (lights && !lights.firstChild) lights.innerHTML = xmasLightsSvg();
+    if (scene && !scene.firstChild) scene.innerHTML = xmasSceneSvg();
+    if (!layer) {
+      layer = document.createElement('div');
+      layer.id = 'xmasLayer';
+      layer.className = 'xmas-layer';
+      layer.setAttribute('aria-hidden', 'true');
+      document.body.appendChild(layer);
+    }
+    var want = eve ? 'eve' : 'plain';
+    if (layer.dataset.mode !== want) {
+      layer.dataset.mode = want;
+      buildXmasLayer(layer, eve);
+    }
+  }
+
   function applySeasonTheme() {
     var season = getSeasonTheme(new Date());
     if (season) document.documentElement.setAttribute('data-season', season);
     else document.documentElement.removeAttribute('data-season');
+    applyXmasDecor();
   }
 
   // ---------------------------------------------------------------
@@ -1952,6 +2251,10 @@
         '<rect x="72.5" y="25.6" width="4" height="2" fill="#2A2620"/>' +
         '<ellipse cx="78.5" cy="24.5" rx="1.6" ry="1" fill="#EDE6D8" opacity="0.5"/>' +
         '<ellipse cx="85.5" cy="24.5" rx="1.6" ry="1" fill="#EDE6D8" opacity="0.5"/>';
+    } else if (variant === 'plain' && document.documentElement.getAttribute('data-season') === 'december') {
+      extra = '<path d="M64 15.5 C64 5 74 -1 90 4 C85 6.5 84 10.5 86 15.5 Z" fill="#C0392B"/>' +
+        '<ellipse cx="77" cy="15.5" rx="14.5" ry="3.8" fill="#fff" stroke="#E6DDCF" stroke-width="0.6"/>' +
+        '<circle cx="91" cy="4.6" r="3.4" fill="#fff" stroke="#E6DDCF" stroke-width="0.6"/>';
     } else if (variant === 'crown') {
       extra = '<path d="M62 10 L66 1.5 L71.5 9 L77 0.5 L82.5 9 L88 1.5 L92 10 L90.5 15 L63.5 15 Z" fill="#D4A017" stroke="#9C7A12" stroke-width="0.8" stroke-linejoin="round"/>' +
         '<circle cx="66" cy="3.5" r="1.6" fill="#F2C94C"/><circle cx="77" cy="2.5" r="1.6" fill="#F2C94C"/><circle cx="88" cy="3.5" r="1.6" fill="#F2C94C"/>';
@@ -2859,6 +3162,9 @@
       if (document.documentElement.getAttribute('data-season') === 'halloween') {
         var overToday = state.allowance !== null && !isNaN(state.allowance) && todaysTotal > state.allowance;
         pumpkinEl.innerHTML = pumpkinSvg(overToday ? 'shocked' : 'happy');
+      } else if (document.documentElement.getAttribute('data-season') === 'december') {
+        var overXmas = state.allowance !== null && !isNaN(state.allowance) && todaysTotal > state.allowance;
+        pumpkinEl.innerHTML = xmasCapybaraSvg(overXmas ? 'shocked' : 'happy');
       } else {
         pumpkinEl.innerHTML = '';
       }
