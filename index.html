@@ -474,6 +474,12 @@
   .remember-note button { font: inherit; font-size: 12.5px; margin-left: 8px; padding: 2px 9px; border-radius: 8px; border: 1px solid var(--hairline); background: var(--surface); color: var(--ink); cursor: pointer; }
   .remember-note .remember-yes { background: var(--accent); color: #fff; border-color: var(--accent); }
   .rule-text { flex: 1; min-width: 0; }
+  .scan-row-date { padding: 0 0 9px 28px; margin-top: -4px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .scan-date { background: var(--surface-2); border: 1px solid var(--hairline); border-radius: 8px; padding: 5px 8px; font-size: 13px; color: var(--ink); font-family: inherit; }
+  .date-warn { font-size: 12px; color: var(--over); }
+  .ocr-raw { margin-top: 12px; font-size: 12.5px; color: var(--ink-soft); }
+  .ocr-raw summary { cursor: pointer; }
+  .ocr-raw-text { width: 100%; margin-top: 6px; background: var(--surface-2); border: 1px solid var(--hairline); border-radius: 8px; padding: 8px; font-size: 12px; font-family: 'IBM Plex Mono', monospace; color: var(--ink); box-sizing: border-box; }
   .rule-select { max-width: 120px; padding: 8px 6px; border-radius: 8px; border: 1px solid var(--hairline); background: var(--surface); color: var(--ink); font: inherit; font-size: 14px; }
   .scan-row-cat select {
     width: 100%; background: var(--surface-2); border: 1px solid var(--hairline); border-radius: 8px;
@@ -671,7 +677,7 @@
     if (pct >= 60) return 'sunglasses';
     return 'plain';
   }
-  var APP_VERSION = '3.17';
+  var APP_VERSION = '3.18';
   var state = {
     entries: [], allowance: null, categories: [], monthStartDay: 1, view: 'history',
     buckets: { trackingStart: null, funTarget: null, funNote: '', settlements: [], transfers: [] }, badges: [],
@@ -2993,6 +2999,8 @@
   var sampleFn = null;
   var parsedRows = [];
   var currentFlow = null;
+  var scanWarning = '';   // set when the reader may have lost rows
+  var lastOcrText = '';   // raw text from the on-device reader, shown on request
 
   function showPanel() {
     panel.hidden = false;
@@ -4103,6 +4111,8 @@
 
   function openScanPanel() {
     parsedRows = [];
+    scanWarning = '';
+    lastOcrText = '';
     currentFlow = 'scan';
     panel.innerHTML = reviewShellHtml('Scan a bank screenshot', scanIntroMarkup());
     showPanel();
@@ -4112,6 +4122,8 @@
 
   function openImportPanel(opts) {
     parsedRows = [];
+    scanWarning = '';
+    lastOcrText = '';
     currentFlow = 'import';
     panel.innerHTML = reviewShellHtml('Paste expenses', importIntroMarkup());
     showPanel();
@@ -4122,7 +4134,7 @@
 
   function runImportParse(text) {
     var rows = parseImportText(text);
-    parsedRows = rows.map(function (r) { return { amount: r.amount, description: r.description, date: r.date, category: null, include: true }; });
+    parsedRows = rows.map(function (r) { return { amount: r.amount, description: r.description, date: r.date, dateFound: r.dateFound !== false, category: null, include: true }; });
     applyAutoCategories(parsedRows);
     flagDuplicates();
     renderParsedRows();
@@ -4244,7 +4256,8 @@
       rows.push({
         amount: Math.round(amount * 100) / 100,
         description: (description || '').trim() || '(no description)',
-        date: date || todayKey()
+        date: date || todayKey(),
+        dateFound: !!date
       });
     });
     return rows;
@@ -4254,8 +4267,19 @@
     parsedRows.forEach(function (row) {
       var dup = findDuplicate({ date: row.date, amount: row.amount, description: row.description });
       row.duplicate = !!dup;
+      row.dupExcluded = row.duplicate;
       if (row.duplicate) row.include = false;
     });
+  }
+
+  // After the date of a row is edited: re-check it against what is already logged.
+  function recheckDuplicate(row) {
+    var dup = !!findDuplicate({ date: row.date, amount: row.amount, description: row.description });
+    if (dup && !row.duplicate) { row.duplicate = true; row.include = false; row.dupExcluded = true; }
+    else if (!dup && row.duplicate) {
+      row.duplicate = false;
+      if (row.dupExcluded) { row.include = true; row.dupExcluded = false; }
+    }
   }
 
   function imageFromClipboardData(data) {
@@ -4354,7 +4378,11 @@
       showScanError(emptyMsg);
       return;
     }
-    var html = '<div class="scan-rows">';
+    var noDate = parsedRows.filter(function (r) { return r.dateFound === false; }).length;
+    var html = '';
+    if (scanWarning) html += '<p class="scan-hint scan-hint-err">' + scanWarning + '</p>';
+    if (noDate) html += '<p class="scan-hint">' + noDate + (noDate === 1 ? ' row has' : ' rows have') + ' no date and use today. Check the dates below.</p>';
+    html += '<div class="scan-rows">';
     parsedRows.forEach(function (row, i) {
       html += '<div class="scan-row' + (row.duplicate ? ' scan-row-dup' : '') + '">' +
         '<input type="checkbox" data-idx="' + i + '" class="scan-check" ' + (row.include ? 'checked' : '') + '>' +
@@ -4371,14 +4399,33 @@
         }).join('') +
         '</select>' + (row.auto && row.category ? '<span class="auto-tag" title="' + (row.auto === 'rule' ? 'From your auto-category rules' : 'Same as the last time you bought here') + '">auto</span>' : '') +
         '</div>' +
+        '<div class="scan-row-date"><input type="date" class="scan-date" data-idx="' + i + '" value="' + row.date + '" aria-label="Date">' +
+          (row.dateFound === false ? '<span class="date-warn">Date not found, using today</span>' : '') + '</div>' +
         (row.remember ? '<div class="remember-note" data-idx="' + i + '">Always use <b>' + row.remember.category.replace(/</g, '&lt;') + '</b> for \u201c' + row.remember.text.replace(/</g, '&lt;') + '\u201d? ' +
           '<button type="button" class="remember-yes" data-idx="' + i + '">Remember</button>' +
           '<button type="button" class="remember-no" data-idx="' + i + '">No</button></div>' : '');
     });
     html += '</div>';
+    if (currentFlow === 'scan' && lastOcrText) {
+      html += '<details class="ocr-raw"><summary>Show what the reader saw</summary>' +
+        '<textarea readonly rows="10" class="ocr-raw-text" aria-label="Text read from the screenshot">' +
+        lastOcrText.replace(/&/g, '&amp;').replace(/</g, '&lt;') + '</textarea></details>';
+    }
     var body = document.getElementById('scanBody');
     body.innerHTML = html;
     document.getElementById('scanActions').style.display = 'flex';
+    var rawBox = body.querySelector('.ocr-raw-text');
+    if (rawBox) rawBox.addEventListener('focus', function () { rawBox.select(); });
+    body.querySelectorAll('.scan-date').forEach(function (el) {
+      el.addEventListener('change', function () {
+        var row = parsedRows[+el.dataset.idx];
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(el.value)) { el.value = row.date; return; }
+        row.date = el.value;
+        row.dateFound = true;
+        recheckDuplicate(row);
+        renderParsedRows();
+      });
+    });
     body.querySelectorAll('.scan-check').forEach(function (el) {
       el.addEventListener('change', function () { parsedRows[+el.dataset.idx].include = el.checked; });
     });
@@ -4484,6 +4531,32 @@
 
     function letters(s) { return s.replace(/[^A-Za-zÅÄÖåäö]/g, '').length; }
 
+    // The reader often misreads the date words ("lgår" for "Igår", "Mandag"
+    // for "Måndag"). Map such look-alikes to the real word before matching.
+    var WEEKDAY_ASCII = { mandag: 'måndag', tisdag: 'tisdag', onsdag: 'onsdag', torsdag: 'torsdag', fredag: 'fredag', lordag: 'lördag', sondag: 'söndag' };
+    function withinOneEdit(a, b) {
+      if (a === b) return true;
+      if (Math.abs(a.length - b.length) > 1) return false;
+      var i = 0;
+      while (i < a.length && i < b.length && a.charAt(i) === b.charAt(i)) i++;
+      if (a.length === b.length) return a.slice(i + 1) === b.slice(i + 1);
+      return a.length > b.length ? a.slice(i + 1) === b.slice(i) : a.slice(i) === b.slice(i + 1);
+    }
+    function canonToken(tok) {
+      var t = tok.toLowerCase();
+      if (/^[il1|!]d[a4]g$/.test(t)) return 'idag';
+      if (/^[il1|!]g[åa4]r$/.test(t)) return 'igår';
+      if (t.length < 6 || t.length > 8) return null;
+      var plain = t.replace(/[åä]/g, 'a').replace(/ö/g, 'o');
+      for (var w in WEEKDAY_ASCII) if (withinOneEdit(plain, w)) return WEEKDAY_ASCII[w];
+      return null;
+    }
+    function canonLine(line) {
+      return line
+        .replace(/(^|\s)[Il1|]\s(g[åa]r|dag)(?=\s|$)/gi, '$1i$2')
+        .replace(/[A-Za-zÅÄÖåäö0-9|!]+/g, function (tok) { return canonToken(tok) || tok; });
+    }
+
     function stripDateWords(s) {
       return s.replace(/\b(idag|igår|igar)\b/gi, '').replace(AMOUNT_RE, '').replace(/[\s·•.,:;-]+/g, '');
     }
@@ -4491,14 +4564,17 @@
     return function (text, today) {
       var lines = String(text || '').split(/\r?\n/).map(function (s) { return s.trim(); }).filter(Boolean);
       var txs = [], amountOnly = [], descLines = [], dateLines = [];
-      var currentDate = null;
+      var currentDate = null, payLines = 0;
 
-      lines.forEach(function (line) {
-        var dateHit = dateFromLine(line, today);
+      lines.forEach(function (rawLine) {
+        var line = rawLine;
+        var cline = canonLine(rawLine);
+        var dateHit = dateFromLine(cline, today);
         var amtEnd = line.match(AMOUNT_END_RE);
         var amtAny = line.match(AMOUNT_RE);
+        if (/^(apple pay|google pay|swish|kortköp)\b/i.test(line)) payLines++;
 
-        if (dateHit && amtAny && stripDateWords(line) === '') { currentDate = dateHit; return; }
+        if (dateHit && amtAny && stripDateWords(cline) === '') { currentDate = dateHit; return; }
 
         if (amtEnd) {
           var desc = cleanDescription(line.slice(0, amtEnd.index + amtEnd[1].length));
@@ -4530,11 +4606,18 @@
         }
       }
 
-      return txs
+      // Rows may have been lost: more "Apple Pay"/date lines than rows, or
+      // amounts that found no name.
+      var expected = Math.max(payLines, dateLines.length);
+      var lost = txs.length > 0 && amountOnly.length > 0 ? amountOnly.length : 0;
+      var out = txs
         .filter(function (t) { return !t.amount.income && t.amount.value !== 0; })
         .map(function (t) {
-          return { date: t.date || t.inherit || iso(today), description: t.description, amount: Math.round(t.amount.value * 100) / 100 };
+          var found = t.date || t.inherit;
+          return { date: found || iso(today), dateFound: !!found, description: t.description, amount: Math.round(t.amount.value * 100) / 100 };
         });
+      out.warn = txs.length < expected || lost > 0;
+      return out;
     };
   })();
 
@@ -4596,8 +4679,11 @@
       });
       await worker.setParameters({ tessedit_pageseg_mode: '6', preserve_interword_spaces: '1' });
       var result = await worker.recognize(canvas);
-      parsedRows = ocrParseText(result.data.text || '', new Date()).map(function (r) {
-        return { amount: r.amount, description: r.description, date: r.date, category: null, include: true };
+      lastOcrText = result.data.text || '';
+      var ocrRows = ocrParseText(lastOcrText, new Date());
+      scanWarning = ocrRows.warn ? 'The reader may have missed some rows or amounts. Compare this list with your screenshot.' : '';
+      parsedRows = ocrRows.map(function (r) {
+        return { amount: r.amount, description: r.description, date: r.date, dateFound: r.dateFound, category: null, include: true };
       });
       applyAutoCategories(parsedRows);
       flagDuplicates();
@@ -4630,7 +4716,7 @@
           return {
             amount: Math.round(r.amount * 100) / 100,
             description: typeof r.description === 'string' && r.description.trim() ? r.description.trim() : '(no description)',
-            date: d, category: null, include: true
+            date: d, dateFound: typeof r.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(r.date), category: null, include: true
           };
         });
       applyAutoCategories(parsedRows);
