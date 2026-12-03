@@ -209,7 +209,14 @@
   }
 
   /* the snowy scene at the bottom of the page */
-  :root[data-season="december"] .xmas-scene { display: block; margin: 8px 0 0; padding: 0; pointer-events: none; line-height: 0; }
+  /* fixed to the bottom of the screen; touches pass straight through it */
+  :root[data-season="december"] .xmas-scene {
+    display: block; position: fixed; left: 50%; bottom: 0; transform: translateX(-50%);
+    width: min(100%, 460px); z-index: 5; margin: 0; padding: 0; pointer-events: none; line-height: 0;
+  }
+  :root.panel-open .xmas-scene { display: none !important; }
+  :root[data-season="december"] .history,
+  :root[data-season="december"] .analysis { padding-bottom: 150px; }
   .xmas-scene svg { width: 100%; height: auto; display: block; }
   .xs-star { animation: xs-glow 2.6s ease-in-out infinite; transform-box: fill-box; transform-origin: center; }
   @keyframes xs-glow { 0%, 100% { transform: scale(1); opacity: 1; } 50% { transform: scale(1.12); opacity: 0.8; } }
@@ -768,7 +775,7 @@
     if (pct >= 60) return 'sunglasses';
     return 'plain';
   }
-  var APP_VERSION = '3.19';
+  var APP_VERSION = '3.20';
   var state = {
     entries: [], allowance: null, categories: [], monthStartDay: 1, view: 'history',
     buckets: { trackingStart: null, funTarget: null, funNote: '', settlements: [], transfers: [] }, badges: [],
@@ -1930,10 +1937,9 @@
       '<path d="M436 84 L432 66 M432 66 L424 60 M432 66 L434 55 M434 55 L441 52"/><path d="M442 85 L448 68 M448 68 L456 64 M448 68 L447 57"/></g>' +
       '</g>';
 
-    var defs = '<defs><linearGradient id="xsHill1" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#E3EDF5"/><stop offset="0.6" stop-color="#E3EDF5" stop-opacity="0.8"/><stop offset="1" stop-color="#E3EDF5" stop-opacity="0"/></linearGradient>' +
-      '<linearGradient id="xsHill2" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFFFFF"/><stop offset="0.65" stop-color="#FFFFFF" stop-opacity="0.95"/><stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/></linearGradient></defs>';
-    var hill1 = '<path d="M0 124 Q70 104 150 120 T300 114 T460 120 L460 160 L0 160 Z" fill="url(#xsHill1)"/>';
-    var hill2 = '<path d="M0 136 Q90 118 190 134 T340 128 T460 134 L460 160 L0 160 Z" fill="url(#xsHill2)"/>' +
+    var defs = '';
+    var hill1 = '<path d="M0 124 Q70 104 150 120 T300 114 T460 120 L460 160 L0 160 Z" fill="#E3EDF5"/>';
+    var hill2 = '<path d="M0 136 Q90 118 190 134 T340 128 T460 134 L460 160 L0 160 Z" fill="#FFFFFF"/>' +
       '<path d="M0 136 Q90 118 190 134 T340 128 T460 134" fill="none" stroke="#C9D8E4" stroke-width="1.2"/>';
     var gifts = xmasGift(150, 132, 22, 16, red, gold) + xmasGift(172, 138, 16, 10, '#2F8F5B', '#F2C94C') +
       xmasGift(278, 130, 20, 18, '#2F6E4F', red) + xmasGift(298, 137, 17, 11, '#F2C94C', red) + xmasGift(268, 140, 11, 8, '#FFFFFF', red);
@@ -1941,7 +1947,7 @@
     [[20, 20], [60, 44], [110, 12], [150, 36], [330, 22], [372, 48], [420, 16], [300, 56], [190, 22], [90, 70]].forEach(function (p) {
       flakes += '<circle cx="' + p[0] + '" cy="' + p[1] + '" r="2" fill="#fff" stroke="#BCD0E0" stroke-width="0.8"/>';
     });
-    return '<svg viewBox="0 0 460 160" xmlns="http://www.w3.org/2000/svg" focusable="false">' +
+    return '<svg viewBox="0 18 460 132" xmlns="http://www.w3.org/2000/svg" focusable="false">' +
       defs + flakes + hill1 + hill2 + santa + tree + gifts + deer + '</svg>';
   }
 
@@ -3310,11 +3316,13 @@
 
   function showPanel() {
     panel.hidden = false;
+    document.documentElement.classList.add('panel-open');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
   function closePanel() {
     stopSetupScanner();
     panel.hidden = true;
+    document.documentElement.classList.remove('panel-open');
     panel.innerHTML = '';
   }
 
