@@ -568,6 +568,26 @@
   .remember-note button { font: inherit; font-size: 12.5px; margin-left: 8px; padding: 2px 9px; border-radius: 8px; border: 1px solid var(--hairline); background: var(--surface); color: var(--ink); cursor: pointer; }
   .remember-note .remember-yes { background: var(--accent); color: #fff; border-color: var(--accent); }
   .rule-text { flex: 1; min-width: 0; }
+  .amount-row { display: flex; gap: 8px; align-items: stretch; }
+  .amount-row input { flex: 1; min-width: 0; }
+  .cur-select, .scan-cur, .scan-trip { background: var(--surface-2); border: 1px solid var(--hairline); border-radius: 8px; padding: 6px 8px; font-size: 13px; color: var(--ink); font-family: inherit; }
+  .amount-row .cur-select { font-size: 15px; padding: 8px 10px; }
+  .scan-row-fx { padding: 0 0 9px 28px; margin-top: -4px; font-size: 12.5px; color: var(--ink-soft); display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .scan-rate { width: 120px; background: var(--surface-2); border: 1px solid var(--hairline); border-radius: 8px; padding: 5px 8px; font-size: 13px; color: var(--ink); font-family: inherit; }
+  .trip-cards { padding: 0 20px; }
+  .trip-card { display: flex; align-items: center; gap: 12px; width: 100%; margin: 12px 0 0; padding: 12px 14px; border: 1px solid var(--hairline); border-radius: 14px; background: var(--surface); color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+  .trip-flag { font-size: 30px; line-height: 1; }
+  .trip-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+  .trip-title { font-size: 15px; font-weight: 600; }
+  .trip-sub { font-size: 12.5px; color: var(--ink-soft); }
+  .trip-nudge { font-size: 12px; color: var(--over); margin-top: 2px; }
+  .trip-chev { font-size: 22px; color: var(--ink-faint); }
+  .trip-row { display: flex; justify-content: space-between; align-items: center; width: 100%; margin: 0 0 8px; padding: 10px 12px; border: 1px solid var(--hairline); border-radius: 10px; background: var(--surface-2); color: var(--ink); font: inherit; cursor: pointer; text-align: left; }
+  .trip-row-sub { font-size: 12px; color: var(--ink-soft); }
+  .ready-list { display: flex; flex-direction: column; gap: 4px; }
+  .ready-row { font-size: 13.5px; display: flex; gap: 8px; align-items: center; }
+  .ready-row.ok { color: var(--good); }
+  .ready-row.todo { color: var(--ink-soft); }
   .scan-row-date { padding: 0 0 9px 28px; margin-top: -4px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
   .scan-date { background: var(--surface-2); border: 1px solid var(--hairline); border-radius: 8px; padding: 5px 8px; font-size: 13px; color: var(--ink); font-family: inherit; }
   .date-warn { font-size: 12px; color: var(--over); }
@@ -701,6 +721,8 @@
       <div class="streak-badge" id="streakBadge" hidden></div>
     </div>
 
+    <div class="trip-cards" id="tripCards"></div>
+
     <div class="history" id="history"></div>
   </div>
 
@@ -737,6 +759,7 @@
   function BUCKET_MODEL_MIGRATION_KEY() { return profileKey('bucketModelMigrationV2'); }
   function SETTINGS_META_KEY() { return profileKey('settingsMeta'); }
   function CAT_RULES_KEY() { return profileKey('catRules'); }
+  function TRIPS_KEY() { return profileKey('trips'); }
   var ONEDRIVE_KEY = 'ledger.onedrive.v1';
 
   // One-time migration: before profiles existed, everything lived under
@@ -767,7 +790,7 @@
   var NEW_CATEGORIES_V2 = ['Take-away', 'Fika', 'Kläder'];
   var DEFAULT_CATEGORIES = ['Mat', 'Transport', 'Nöje', 'Räkningar', 'Övrigt', 'Take-away', 'Fika', 'Kläder'];
   var UNCATEGORIZED = 'Okategoriserad';
-  var BUCKET_LABELS = { planned: 'Planned', fun: 'Fun' };
+  var BUCKET_LABELS = { planned: 'Planned', fun: 'Fun', trip: 'Trip' };
   var FUN_MILESTONES = [20, 40, 60, 80, 100];
   function funMilestoneBadgeId(pct) { return 'funMilestone' + pct; }
   function funMilestoneVariant(pct) {
@@ -775,12 +798,12 @@
     if (pct >= 60) return 'sunglasses';
     return 'plain';
   }
-  var APP_VERSION = '3.20';
+  var APP_VERSION = '3.21';
   var state = {
     entries: [], allowance: null, categories: [], monthStartDay: 1, view: 'history',
     buckets: { trackingStart: null, funTarget: null, funNote: '', settlements: [], transfers: [] }, badges: [],
-    deletedIds: [], settingsMeta: { allowance: 0, monthStartDay: 0, fun: 0, categories: 0, rules: 0 },
-    catRules: []
+    deletedIds: [], settingsMeta: { allowance: 0, monthStartDay: 0, fun: 0, categories: 0, rules: 0, trips: 0 },
+    catRules: [], trips: [], fx: null
   };
   // Shared with (OneDrive): clientId/refreshToken/remoteRef/lastSyncedAt/lastEtag/accountLabel
   // persist to ONEDRIVE_KEY; accessToken/accessTokenExpiry/syncing/lastError are runtime-only.
@@ -843,6 +866,262 @@
     saveEntries();
   }
 
+  // ---------------------------------------------------------------
+  // Foreign currency and trips.
+  // An entry's `amount` is always in kronor, so budgets, Analysis and
+  // streaks work as before. A foreign entry also keeps `currency`,
+  // `origAmount` and the `rate` it was converted at (kronor per 1 unit),
+  // so a later rate change never alters past entries. Rates are fetched
+  // from the open frankfurter.dev service (ECB reference rates) and
+  // saved on the device, so converting works with no network at all.
+  // ---------------------------------------------------------------
+  var CURRENCIES = [
+    { code: 'SEK', flag: '🇸🇪', name: 'Swedish krona', sym: 'kr' },
+    { code: 'THB', flag: '🇹🇭', name: 'Thai baht', sym: '฿' },
+    { code: 'EUR', flag: '🇪🇺', name: 'Euro', sym: '€' },
+    { code: 'USD', flag: '🇺🇸', name: 'US dollar', sym: '$' },
+    { code: 'GBP', flag: '🇬🇧', name: 'British pound', sym: '£' },
+    { code: 'NOK', flag: '🇳🇴', name: 'Norwegian krone', sym: 'kr' },
+    { code: 'DKK', flag: '🇩🇰', name: 'Danish krone', sym: 'kr' },
+    { code: 'JPY', flag: '🇯🇵', name: 'Japanese yen', sym: '¥' },
+    { code: 'CHF', flag: '🇨🇭', name: 'Swiss franc', sym: 'CHF' },
+    { code: 'PLN', flag: '🇵🇱', name: 'Polish zloty', sym: 'zł' },
+    { code: 'CZK', flag: '🇨🇿', name: 'Czech koruna', sym: 'Kč' },
+    { code: 'AUD', flag: '🇦🇺', name: 'Australian dollar', sym: 'A$' },
+    { code: 'CAD', flag: '🇨🇦', name: 'Canadian dollar', sym: 'C$' },
+    { code: 'SGD', flag: '🇸🇬', name: 'Singapore dollar', sym: 'S$' },
+    { code: 'CNY', flag: '🇨🇳', name: 'Chinese yuan', sym: '¥' },
+    { code: 'TRY', flag: '🇹🇷', name: 'Turkish lira', sym: '₺' },
+    { code: 'ISK', flag: '🇮🇸', name: 'Icelandic króna', sym: 'kr' },
+    { code: 'HUF', flag: '🇭🇺', name: 'Hungarian forint', sym: 'Ft' }
+  ];
+  var FX_CODES = CURRENCIES.map(function (c) { return c.code; }).filter(function (c) { return c !== 'SEK'; });
+  var FX_KEY = 'ledger.fx.v1';
+  var HOME_TZ_KEY = 'ledger.homeTz.v1';
+  var APP_CACHE = 'ledger-app-v1';
+  var READER_CACHE = 'ledger-reader-v1';
+  var READER_FILES = ['vendor/tesseract/tesseract.min.js', 'vendor/tesseract/worker.min.js',
+    'vendor/tesseract/tesseract-core-lstm.wasm.js', 'vendor/tesseract/tesseract-core-simd-lstm.wasm.js',
+    'vendor/tesseract/lang/swe.traineddata.gz'];
+
+  function currencyInfo(code) {
+    for (var i = 0; i < CURRENCIES.length; i++) if (CURRENCIES[i].code === code) return CURRENCIES[i];
+    return { code: code, flag: '🏳️', name: code, sym: code };
+  }
+  function currencyLabel(code) { var c = currencyInfo(code); return c.flag + ' ' + c.code; }
+  function formatOrig(amount, code) {
+    var abs = Math.abs(amount);
+    var txt = abs.toLocaleString('sv-SE', { minimumFractionDigits: abs % 1 === 0 ? 0 : 2, maximumFractionDigits: 2 });
+    return (amount < 0 ? '-' : '') + txt + ' ' + currencyInfo(code).sym;
+  }
+  function formatRate(rate) {
+    return (rate >= 10 ? rate.toFixed(2) : rate >= 1 ? rate.toFixed(3) : rate.toFixed(4)).replace('.', ',');
+  }
+
+  function loadFx() {
+    try {
+      var r = JSON.parse(localStorage.getItem(FX_KEY));
+      if (r && r.rates && typeof r.rates === 'object') state.fx = r;
+    } catch (e) {}
+  }
+  function saveFx() { try { localStorage.setItem(FX_KEY, JSON.stringify(state.fx)); } catch (e) {} }
+  function saveTrips() {
+    try { localStorage.setItem(TRIPS_KEY(), JSON.stringify(state.trips)); } catch (e) { storageStatus.ok = false; }
+  }
+  function currentTz() {
+    try { return Intl.DateTimeFormat().resolvedOptions().timeZone || ''; } catch (e) { return ''; }
+  }
+  function homeTz() {
+    try {
+      var h = localStorage.getItem(HOME_TZ_KEY);
+      if (!h) { h = currentTz(); if (h) localStorage.setItem(HOME_TZ_KEY, h); }
+      return h || '';
+    } catch (e) { return ''; }
+  }
+  function isAtHome() { var h = homeTz(), c = currentTz(); return !h || !c || h === c; }
+
+  function tripById(id) {
+    for (var i = 0; i < state.trips.length; i++) if (state.trips[i].id === id) return state.trips[i];
+    return null;
+  }
+  function dayDiff(fromKey, toKey) {
+    return Math.round((new Date(toKey + 'T00:00:00') - new Date(fromKey + 'T00:00:00')) / 86400000);
+  }
+  // The trip a date falls within (its start and end are optional).
+  function tripActiveOn(dateKey) {
+    for (var i = 0; i < state.trips.length; i++) {
+      var t = state.trips[i];
+      if (t.start && dateKey < t.start) continue;
+      if (t.end && dateKey > t.end) continue;
+      if (!t.start && !t.end) continue;
+      return t;
+    }
+    return null;
+  }
+  function tripLabel(t) { return t ? currencyInfo(t.currency).flag + ' ' + t.name : 'Trip'; }
+
+  // Kronor per 1 unit of `code`: a trip's own saved rate first, then the saved table.
+  function rateFor(code, tripId) {
+    if (!code || code === 'SEK') return 1;
+    if (tripId) {
+      var t = tripById(tripId);
+      if (t && t.currency === code && t.rate > 0) return t.rate;
+    }
+    var r = state.fx && state.fx.rates ? state.fx.rates[code] : null;
+    return r > 0 ? r : null;
+  }
+  function toSek(orig, rate) { return Math.round(orig * rate * 100) / 100; }
+
+  // One request for every currency Ledger knows. Returns kronor per unit.
+  async function fetchSekRates() {
+    var list = FX_CODES.join(',');
+    var ctl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    var timer = ctl ? setTimeout(function () { ctl.abort(); }, 9000) : null;
+    var opts = ctl ? { signal: ctl.signal } : {};
+    var rates = {}, date = '';
+    try {
+      try {
+        var r2 = await fetch('https://api.frankfurter.dev/v2/rates?base=SEK&quotes=' + list, opts);
+        if (r2.ok) {
+          var j2 = await r2.json();
+          if (Array.isArray(j2)) j2.forEach(function (x) {
+            if (x && typeof x.quote === 'string' && typeof x.rate === 'number' && x.rate > 0) {
+              rates[x.quote] = 1 / x.rate;
+              if (typeof x.date === 'string' && x.date > date) date = x.date;
+            }
+          });
+        }
+      } catch (e) {}
+      if (!Object.keys(rates).length) {
+        var r1 = await fetch('https://api.frankfurter.dev/v1/latest?base=SEK&symbols=' + list, opts);
+        if (r1.ok) {
+          var j1 = await r1.json();
+          if (j1 && j1.rates) {
+            Object.keys(j1.rates).forEach(function (k) { if (typeof j1.rates[k] === 'number' && j1.rates[k] > 0) rates[k] = 1 / j1.rates[k]; });
+            if (typeof j1.date === 'string') date = j1.date;
+          }
+        }
+      }
+    } catch (e) { rates = {}; }
+    if (timer) clearTimeout(timer);
+    return Object.keys(rates).length ? { date: date || todayKey(), rates: rates } : null;
+  }
+
+  var fxBusy = false;
+  // Fetch and save the rate table; copy the new rate onto trips that follow it.
+  async function refreshRates(opts) {
+    if (fxBusy) return false;
+    fxBusy = true;
+    try {
+      var res = await fetchSekRates();
+      if (!res) return false;
+      state.fx = { date: res.date, fetchedAt: Date.now(), rates: res.rates };
+      saveFx();
+      var changed = false;
+      var only = opts && opts.tripId;
+      state.trips.forEach(function (t) {
+        if (only && t.id !== only) return;
+        if (t.rateSource === 'manual' && !(opts && opts.overrideManual && only === t.id)) return;
+        var r = res.rates[t.currency];
+        if (r > 0) { t.rate = r; t.rateDate = res.date; t.rateSource = 'auto'; t.rateFetchedAt = Date.now(); changed = true; }
+      });
+      if (changed) { saveTrips(); touchSetting('trips'); scheduleSync(); }
+      return true;
+    } finally { fxBusy = false; }
+  }
+
+  // At app start, at home: keep the rate table fresh, and refresh the rate
+  // of trips that leave within three weeks. From the departure date on
+  // nothing is fetched by itself, so numbers stay put and nothing is
+  // downloaded abroad unless the person taps "Update rate".
+  var autoRatesTried = false;
+  async function maybeAutoUpdateRates() {
+    if (autoRatesTried) return;
+    autoRatesTried = true;
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+    if (!isAtHome()) return;
+    var today = todayKey();
+    var startOfToday = new Date(today + 'T00:00:00').getTime();
+    var stale = !state.fx || !state.fx.fetchedAt || Date.now() - state.fx.fetchedAt > 7 * 86400000;
+    var due = state.trips.some(function (t) {
+      if (t.rateSource === 'manual' && t.rate > 0) return false;
+      if (!t.rate) return true;
+      if (!t.start) return false;
+      var d = dayDiff(today, t.start);
+      return d > 0 && d <= 21 && (!t.rateFetchedAt || t.rateFetchedAt < startOfToday);
+    });
+    if (!stale && !due) return;
+    if (await refreshRates()) render();
+  }
+
+  // ---- Offline readiness: the app itself, the screenshot reader, a saved rate ----
+  function absUrl(p) { return new URL(p, location.href).href; }
+  function appCacheKey() {
+    var u = new URL(location.href);
+    var p = u.pathname;
+    if (p.charAt(p.length - 1) === '/') p += 'index.html';
+    return u.origin + p;
+  }
+  async function offlineStatus(trip) {
+    var out = { rate: !!(trip && trip.rate > 0), app: false, reader: false };
+    try {
+      if ('caches' in window) {
+        var app = await caches.open(APP_CACHE);
+        out.app = !!(await app.match(appCacheKey())) && !!(navigator.serviceWorker && navigator.serviceWorker.controller);
+        var reader = await caches.open(READER_CACHE);
+        var all = true;
+        for (var i = 0; i < READER_FILES.length; i++) {
+          if (!(await reader.match(absUrl(READER_FILES[i])))) { all = false; break; }
+        }
+        out.reader = all;
+      }
+    } catch (e) {}
+    return out;
+  }
+  async function prepareOffline(trip, onStep) {
+    var report = function (m) { if (onStep) onStep(m); };
+    var problems = [];
+    try {
+      if ('serviceWorker' in navigator) {
+        report('Setting up offline support…');
+        await navigator.serviceWorker.register('sw.js');
+        await navigator.serviceWorker.ready;
+      } else problems.push('This browser has no offline support.');
+    } catch (e) { problems.push('Offline support could not start.'); }
+    try {
+      report('Saving the app…');
+      var app = await caches.open(APP_CACHE);
+      var pageUrl = appCacheKey();
+      var resp = await fetch(pageUrl, { cache: 'reload' });
+      if (resp.ok) await app.put(pageUrl, resp);
+      else problems.push('The app could not be saved.');
+    } catch (e) { problems.push('The app could not be saved (no connection?).'); }
+    try {
+      var reader = await caches.open(READER_CACHE);
+      for (var i = 0; i < READER_FILES.length; i++) {
+        var u = absUrl(READER_FILES[i]);
+        if (await reader.match(u)) continue;
+        report('Saving the screenshot reader (' + (i + 1) + '/' + READER_FILES.length + ')…');
+        var r = await fetch(u);
+        if (!r.ok) throw new Error('reader');
+        await reader.put(u, r);
+      }
+    } catch (e) { problems.push('The screenshot reader could not be saved (no connection?).'); }
+    try {
+      report('Updating rates…');
+      var ok = await refreshRates(trip ? { tripId: trip.id } : null);
+      if (!ok && !(trip && trip.rate > 0)) problems.push('No rate could be fetched.');
+    } catch (e) {}
+    var st = await offlineStatus(trip);
+    if (st.rate && st.app && st.reader) {
+      try { localStorage.setItem('ledger.prepared.' + (trip ? trip.id : 'x'), String(Date.now())); } catch (e) {}
+    }
+    return { status: st, problems: problems };
+  }
+  function wasPrepared(trip) {
+    try { return !!localStorage.getItem('ledger.prepared.' + trip.id); } catch (e) { return false; }
+  }
+
   // Words in a purchase description that mean a category, e.g. "ica" -> Mat.
   // Seeded once per profile; after that the person owns the list.
   var STARTER_RULES = [
@@ -878,6 +1157,12 @@
         state.catRules = Array.isArray(parsedRules) ? parsedRules.filter(function (r) { return r && typeof r.text === 'string' && typeof r.category === 'string'; }) : [];
       }
     } catch (e) { state.catRules = []; }
+    try {
+      var rawTrips = localStorage.getItem(TRIPS_KEY());
+      var parsedTrips = rawTrips ? JSON.parse(rawTrips) : [];
+      state.trips = Array.isArray(parsedTrips) ? parsedTrips.filter(function (x) { return x && typeof x.id === 'string' && typeof x.name === 'string' && typeof x.currency === 'string'; }) : [];
+    } catch (e) { state.trips = []; }
+    loadFx();
     try {
       var rawStart = localStorage.getItem(MONTH_START_KEY());
       state.monthStartDay = rawStart !== null ? parseInt(rawStart, 10) : 1;
@@ -935,7 +1220,7 @@
       var rawMeta = localStorage.getItem(SETTINGS_META_KEY());
       if (rawMeta) {
         var parsedMeta = JSON.parse(rawMeta);
-        ['allowance', 'monthStartDay', 'fun', 'categories', 'rules'].forEach(function (f) {
+        ['allowance', 'monthStartDay', 'fun', 'categories', 'rules', 'trips'].forEach(function (f) {
           state.settingsMeta[f] = typeof parsedMeta[f] === 'number' ? parsedMeta[f] : 0;
         });
       } else {
@@ -947,7 +1232,8 @@
           monthStartDay: state.monthStartDay !== 1 ? nowStamp : 0,
           fun: (state.buckets.funTarget !== null || state.buckets.funNote) ? nowStamp : 0,
           categories: state.categories.slice().sort().join('|') !== DEFAULT_CATEGORIES.slice().sort().join('|') ? nowStamp : 0,
-          rules: 0
+          rules: 0,
+          trips: 0
         };
         saveSettingsMeta();
       }
@@ -1393,7 +1679,7 @@
   // setting group carries the time it was last edited on purpose; the newer
   // edit wins. Settlements are unioned by period; the earliest tracking
   // start is kept.
-  var SETTING_GROUPS = ['allowance', 'monthStartDay', 'fun', 'categories', 'rules'];
+  var SETTING_GROUPS = ['allowance', 'monthStartDay', 'fun', 'categories', 'rules', 'trips'];
 
   function buildSettingsPayload() {
     return {
@@ -1402,6 +1688,7 @@
       monthStartDay: state.monthStartDay,
       categories: state.categories.slice(),
       rules: state.catRules.map(function (r) { return { text: r.text, category: r.category }; }),
+      trips: state.trips.map(function (t) { return Object.assign({}, t); }),
       funTarget: state.buckets.funTarget === undefined ? null : state.buckets.funTarget,
       funNote: state.buckets.funNote || '',
       trackingStart: state.buckets.trackingStart || null,
@@ -1429,6 +1716,23 @@
       ? r.rules.filter(function (x) { return x && typeof x.text === 'string' && x.text.trim() && x.text.length <= 60 && typeof x.category === 'string' && x.category.length <= 60; })
           .slice(0, 300).map(function (x) { return { text: x.text.trim(), category: x.category }; })
       : null;
+    out.trips = Array.isArray(r.trips)
+      ? r.trips.filter(function (x) {
+          return x && typeof x.id === 'string' && x.id.length <= 40 && typeof x.name === 'string' && x.name.trim() && /^[A-Z]{3}$/.test(x.currency || '');
+        }).slice(0, 50).map(function (x) {
+          var d = function (v) { return (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v)) ? v : null; };
+          return {
+            id: x.id, name: x.name.trim().slice(0, 80), currency: x.currency,
+            start: d(x.start), end: d(x.end),
+            budget: (num(x.budget) && x.budget > 0) ? x.budget : null,
+            rate: (num(x.rate) && x.rate > 0) ? x.rate : null,
+            rateDate: d(x.rateDate),
+            rateSource: x.rateSource === 'manual' ? 'manual' : (x.rateSource === 'auto' ? 'auto' : null),
+            rateFetchedAt: num(x.rateFetchedAt) ? x.rateFetchedAt : null,
+            createdAt: num(x.createdAt) ? x.createdAt : 0
+          };
+        })
+      : null;
     out.funTarget = (num(r.funTarget) && r.funTarget >= 0) ? r.funTarget : null;
     out.funNote = typeof r.funNote === 'string' ? r.funNote.slice(0, 200) : '';
     out.trackingStart = (typeof r.trackingStart === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(r.trackingStart)) ? r.trackingStart : null;
@@ -1452,9 +1756,9 @@
     if (!remote) return local;
     var lm = local.meta || {};
     var out = {
-      v: 1, allowance: local.allowance, monthStartDay: local.monthStartDay, categories: local.categories, rules: local.rules,
+      v: 1, allowance: local.allowance, monthStartDay: local.monthStartDay, categories: local.categories, rules: local.rules, trips: local.trips,
       funTarget: local.funTarget, funNote: local.funNote, trackingStart: local.trackingStart, settlements: [], transfers: [],
-      meta: { allowance: lm.allowance || 0, monthStartDay: lm.monthStartDay || 0, fun: lm.fun || 0, categories: lm.categories || 0, rules: lm.rules || 0 }
+      meta: { allowance: lm.allowance || 0, monthStartDay: lm.monthStartDay || 0, fun: lm.fun || 0, categories: lm.categories || 0, rules: lm.rules || 0, trips: lm.trips || 0 }
     };
     if ((preferRemote || remote.meta.allowance >= out.meta.allowance) && remote.allowance !== null) {
       out.allowance = remote.allowance; out.meta.allowance = remote.meta.allowance;
@@ -1467,6 +1771,9 @@
     }
     if ((preferRemote || remote.meta.rules >= out.meta.rules) && remote.rules) {
       out.rules = remote.rules; out.meta.rules = remote.meta.rules;
+    }
+    if ((preferRemote || remote.meta.trips >= out.meta.trips) && remote.trips) {
+      out.trips = remote.trips; out.meta.trips = remote.meta.trips;
     }
     if (preferRemote || remote.meta.fun >= out.meta.fun) {
       out.funTarget = remote.funTarget; out.funNote = remote.funNote; out.meta.fun = remote.meta.fun;
@@ -1506,6 +1813,10 @@
     if (Array.isArray(merged.rules) && JSON.stringify(merged.rules) !== JSON.stringify(state.catRules)) {
       state.catRules = merged.rules.slice();
       saveCatRules();
+    }
+    if (Array.isArray(merged.trips) && JSON.stringify(merged.trips) !== JSON.stringify(state.trips)) {
+      state.trips = merged.trips.slice();
+      saveTrips();
     }
     var before = JSON.stringify(state.buckets);
     state.buckets.funTarget = merged.funTarget === undefined ? null : merged.funTarget;
@@ -1745,6 +2056,12 @@
       '</svg>' +
       (prevLines.length ? compareLegendHtml(prevLines.length) + '<p class="hint" style="margin:6px 0 0;">' + prevNote + '</p>' : '') +
       '</div>';
+  }
+
+  // The small tag in lists: a trip shows its flag and name.
+  function bucketTagText(e) {
+    if (e.bucket === 'trip') return tripLabel(tripById(e.tripId));
+    return BUCKET_LABELS[e.bucket] || '';
   }
 
   function dayLabel(key) {
@@ -2230,9 +2547,10 @@
       ' – ' + period.end.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
   }
 
+  // Trip expenses live in their own budget and are left out of every period total.
   function entriesInPeriod(period) {
     var sk = dayKey(period.start), ek = dayKey(period.end);
-    return state.entries.filter(function (e) { return e.date >= sk && e.date <= ek; });
+    return state.entries.filter(function (e) { return e.date >= sk && e.date <= ek && e.bucket !== 'trip'; });
   }
 
   function periodTotal(items) { return items.reduce(function (sum, e) { return sum + e.amount; }, 0); }
@@ -2627,7 +2945,7 @@
       }
     }
 
-    if (state.entries.some(function (e) { return !!e.bucket; })) unlock('bucketCashout');
+    if (state.entries.some(function (e) { return e.bucket === 'planned' || e.bucket === 'fun'; })) unlock('bucketCashout');
 
     var funTarget = state.buckets.funTarget;
     if (funTarget !== null && !isNaN(funTarget) && funTarget > 0) {
@@ -3189,6 +3507,7 @@
       }
     }
 
+    renderTripCards();
     var history = document.getElementById('history');
     history.innerHTML = '';
     var groups = groupByDay();
@@ -3229,10 +3548,16 @@
         var desc = document.createElement('span');
         desc.className = 'entry-desc';
         desc.textContent = e.description || '(no description)';
+        if (e.currency && e.origAmount) {
+          var curTag = document.createElement('span');
+          curTag.className = 'entry-author-tag';
+          curTag.textContent = currencyInfo(e.currency).flag + ' ' + formatOrig(e.origAmount, e.currency);
+          desc.appendChild(curTag);
+        }
         if (e.bucket) {
           var tag = document.createElement('span');
           tag.className = 'entry-bucket-tag';
-          tag.textContent = BUCKET_LABELS[e.bucket];
+          tag.textContent = bucketTagText(e);
           desc.appendChild(tag);
         }
         if (e.updatedBy) {
@@ -3281,13 +3606,13 @@
       if (a.date !== b.date) return a.date < b.date ? -1 : 1;
       return a.ts - b.ts;
     });
-    var lines = ['Date,Description,Amount (SEK),Category,Bucket,By'];
+    var lines = ['Date,Description,Amount (SEK),Category,Bucket,By,Currency,Original amount'];
     rows.forEach(function (e) {
       var desc = '"' + String(e.description || '').replace(/"/g, '""') + '"';
       var cat = '"' + String(e.category || UNCATEGORIZED).replace(/"/g, '""') + '"';
       var bucket = e.bucket ? BUCKET_LABELS[e.bucket] : '';
       var by = '"' + String(e.updatedBy || '').replace(/"/g, '""') + '"';
-      lines.push(e.date + ',' + desc + ',' + e.amount.toFixed(2) + ',' + cat + ',' + bucket + ',' + by);
+      lines.push(e.date + ',' + desc + ',' + e.amount.toFixed(2) + ',' + cat + ',' + bucket + ',' + by + ',' + (e.currency || '') + ',' + (e.origAmount !== undefined ? e.origAmount : ''));
     });
     var csv = lines.join('\r\n');
     var blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
@@ -3335,11 +3660,14 @@
     return html;
   }
 
-  function bucketChipsHtml(selected) {
+  function bucketChipsHtml(selected, selectedTrip) {
     var options = [{ id: '', label: 'None' }, { id: 'planned', label: 'Planned purchase' }, { id: 'fun', label: 'From Fun' }];
     var html = '<div class="field"><label>Fund from</label><div class="cat-chips" id="bucketChips">';
     options.forEach(function (o) {
       html += '<button type="button" class="cat-chip' + ((selected || '') === o.id ? ' active' : '') + '" data-bucket="' + o.id + '">' + o.label + '</button>';
+    });
+    state.trips.forEach(function (t) {
+      html += '<button type="button" class="cat-chip' + (selected === 'trip' && selectedTrip === t.id ? ' active' : '') + '" data-bucket="trip" data-trip="' + t.id + '">' + currencyInfo(t.currency).flag + ' ' + t.name.replace(/</g, '&lt;') + '</button>';
     });
     html += '</div><p class="hint">A planned purchase counts against this period’s buffer instead of today’s allowance. A Fun purchase draws from your Fun savings. Either way it won’t count against today’s budget or your streak — but only if there’s enough available.</p>' +
       '<div id="bucketTagWarning"></div></div>';
@@ -3349,11 +3677,19 @@
   function openAddPanel(existingEntry) {
     var isEdit = !!existingEntry;
     var initialType = isEdit && existingEntry.amount < 0 ? 'refund' : 'expense';
-    var initialAmount = isEdit ? Math.abs(existingEntry.amount).toFixed(2).replace('.', ',') : '';
+    var hadCurrency = isEdit && existingEntry.currency && existingEntry.origAmount;
+    var initialAmount = isEdit ? Math.abs(hadCurrency ? existingEntry.origAmount : existingEntry.amount).toFixed(2).replace('.', ',') : '';
     var initialDesc = isEdit ? existingEntry.description : '';
     var initialDate = isEdit ? existingEntry.date : todayKey();
     var selectedCategory = isEdit ? (existingEntry.category || null) : null;
     var selectedBucket = isEdit ? (existingEntry.bucket || null) : null;
+    var selectedTrip = isEdit ? (existingEntry.tripId || null) : null;
+    var initialCurrency = hadCurrency ? existingEntry.currency : 'SEK';
+    if (!isEdit) {
+      // while a trip is on, a new expense starts in the trip's currency and budget
+      var onTrip = tripActiveOn(initialDate);
+      if (onTrip) { initialCurrency = onTrip.currency; selectedBucket = 'trip'; selectedTrip = onTrip.id; }
+    }
 
     panel.innerHTML =
       '<h2>' + (isEdit ? 'Edit expense' : 'Log an expense') + '</h2>' +
@@ -3363,14 +3699,17 @@
         '<button type="button" id="tabPaste" aria-pressed="false">Paste</button>' +
         '<button type="button" id="tabScan" aria-pressed="false">Scan</button></div>') +
       '<div class="field"><label for="amountInput">Amount</label>' +
-      '<input type="text" inputmode="decimal" id="amountInput" class="mono-input" placeholder="0,00" autocomplete="off" value="' + initialAmount + '"></div>' +
+      '<div class="amount-row"><input type="text" inputmode="decimal" id="amountInput" class="mono-input" placeholder="0,00" autocomplete="off" value="' + initialAmount + '">' +
+      '<select id="currencySel" class="cur-select" aria-label="Currency">' + currencyOptionsHtml(initialCurrency) + '</select></div>' +
+      '<p class="hint" id="fxHint" hidden></p>' +
+      '<div id="fxRateWrap" hidden><input type="text" inputmode="decimal" id="fxRateInput" class="mono-input" placeholder="kr per 1 unit" autocomplete="off"></div></div>' +
       '<div class="field"><label>Type</label>' +
       '<div class="type-toggle">' +
       '<button type="button" class="type-btn' + (initialType === 'expense' ? ' active' : '') + '" id="typeExpense" data-type="expense">Expense</button>' +
       '<button type="button" class="type-btn' + (initialType === 'refund' ? ' active' : '') + '" id="typeRefund" data-type="refund">Refund (money back)</button>' +
       '</div></div>' +
       categoryChipsHtml(selectedCategory) +
-      bucketChipsHtml(selectedBucket) +
+      bucketChipsHtml(selectedBucket, selectedTrip) +
       '<div class="field"><label for="descInput">What was it?</label>' +
       '<input type="text" id="descInput" placeholder="Coffee, bus fare, groceries…" autocomplete="off" value="' + initialDesc.replace(/"/g, '&quot;') + '"></div>' +
       '<div class="field"><label for="dateInput">Date</label>' +
@@ -3414,9 +3753,48 @@
       });
     });
 
+    // ---- currency: the rate comes from the trip, else the saved table; edits keep the entry's own rate
+    function currentRate() {
+      var code = document.getElementById('currencySel').value;
+      if (code === 'SEK') return 1;
+      var manual = parseFloat((document.getElementById('fxRateInput').value || '').replace(',', '.'));
+      if (manual > 0) return manual;
+      if (hadCurrency && code === existingEntry.currency && (selectedTrip || null) === (existingEntry.tripId || null) && existingEntry.rate > 0) return existingEntry.rate;
+      return rateFor(code, selectedBucket === 'trip' ? selectedTrip : null);
+    }
+    function updateFx() {
+      var code = document.getElementById('currencySel').value;
+      var hint = document.getElementById('fxHint'), wrap = document.getElementById('fxRateWrap');
+      if (code === 'SEK') { hint.hidden = true; wrap.hidden = true; return; }
+      var rate = currentRate();
+      var mag = parseFloat((document.getElementById('amountInput').value || '').replace(',', '.'));
+      hint.hidden = false;
+      if (rate > 0) {
+        wrap.hidden = !(document.getElementById('fxRateInput').value);
+        hint.textContent = (mag > 0 ? '\u2248 ' + formatMoney(toSek(mag, rate)) + ' \u00b7 ' : '') + '1 ' + code + ' = ' + formatRate(rate) + ' kr';
+      } else {
+        wrap.hidden = false;
+        hint.textContent = 'No saved rate for ' + code + '. Type one below, or update rates in Settings \u2192 Trips when you are online.';
+      }
+    }
+    document.getElementById('currencySel').addEventListener('change', updateFx);
+    document.getElementById('amountInput').addEventListener('input', updateFx);
+    document.getElementById('fxRateInput').addEventListener('input', updateFx);
+    updateFx();
+
     document.querySelectorAll('#bucketChips .cat-chip').forEach(function (chip) {
       chip.addEventListener('click', function () {
         selectedBucket = chip.dataset.bucket || null;
+        selectedTrip = chip.dataset.trip || null;
+        if (selectedBucket === 'trip') {
+          var tr = tripById(selectedTrip);
+          if (tr && document.getElementById('currencySel').value === 'SEK') {
+            var sel = document.getElementById('currencySel');
+            if (!Array.prototype.some.call(sel.options, function (o) { return o.value === tr.currency; })) sel.add(new Option(currencyLabel(tr.currency), tr.currency));
+            sel.value = tr.currency;
+          }
+        }
+        updateFx();
         document.querySelectorAll('#bucketChips .cat-chip').forEach(function (c) { c.classList.remove('active'); });
         chip.classList.add('active');
         var warnEl = document.getElementById('bucketTagWarning');
@@ -3424,21 +3802,27 @@
       });
     });
 
-    function commitEntry(amount, desc, date) {
+    function commitEntry(amount, desc, date, fx) {
       if (isEdit) {
         existingEntry.amount = amount;
         existingEntry.description = desc;
         existingEntry.date = date;
         existingEntry.category = selectedCategory;
         existingEntry.bucket = selectedBucket;
+        if (fx) { existingEntry.currency = fx.currency; existingEntry.origAmount = fx.origAmount; existingEntry.rate = fx.rate; }
+        else { delete existingEntry.currency; delete existingEntry.origAmount; delete existingEntry.rate; }
+        if (selectedBucket === 'trip' && selectedTrip) existingEntry.tripId = selectedTrip; else delete existingEntry.tripId;
         existingEntry.updatedAt = Date.now();
         if (oneDrive.accountLabel) existingEntry.updatedBy = oneDrive.accountLabel;
       } else {
-        state.entries.push({
+        var fresh = {
           id: Date.now().toString(36) + Math.random().toString(36).slice(2, 7),
           date: date, amount: amount, description: desc, ts: Date.now(), updatedAt: Date.now(),
           category: selectedCategory, bucket: selectedBucket, updatedBy: oneDrive.accountLabel || null
-        });
+        };
+        if (fx) { fresh.currency = fx.currency; fresh.origAmount = fx.origAmount; fresh.rate = fx.rate; }
+        if (selectedBucket === 'trip' && selectedTrip) fresh.tripId = selectedTrip;
+        state.entries.push(fresh);
       }
       saveEntries();
       render();
@@ -3453,7 +3837,18 @@
       var date = document.getElementById('dateInput').value;
       if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) date = todayKey();
       if (isNaN(magnitude) || magnitude === 0) { document.getElementById('amountInput').focus(); return; }
-      var amount = Math.round(magnitude * 100) / 100 * (entryType === 'refund' ? -1 : 1);
+      var sign = entryType === 'refund' ? -1 : 1;
+      var code = document.getElementById('currencySel').value;
+      var fx = null;
+      var amount;
+      if (code === 'SEK') {
+        amount = Math.round(magnitude * 100) / 100 * sign;
+      } else {
+        var rate = currentRate();
+        if (!(rate > 0)) { updateFx(); document.getElementById('fxRateInput').focus(); return; }
+        amount = toSek(magnitude, rate) * sign;
+        fx = { currency: code, origAmount: Math.round(magnitude * 100) / 100 * sign, rate: rate };
+      }
 
       if (selectedBucket && !bucketTagAvailable(selectedBucket, amount, date, isEdit, existingEntry)) {
         var warnEl = document.getElementById('bucketTagWarning');
@@ -3469,10 +3864,10 @@
           '<button class="btn btn-secondary" id="rejectDup">Don\u2019t save</button>' +
           '<button class="btn btn-primary" id="acceptDup">Save anyway</button>';
         document.getElementById('rejectDup').addEventListener('click', closePanel);
-        document.getElementById('acceptDup').addEventListener('click', function () { commitEntry(amount, desc, date); });
+        document.getElementById('acceptDup').addEventListener('click', function () { commitEntry(amount, desc, date, fx); });
         return;
       }
-      commitEntry(amount, desc, date);
+      commitEntry(amount, desc, date, fx);
     });
 
     if (isEdit) {
@@ -3508,7 +3903,7 @@
   }
 
   function bucketCashoutHistoryMarkup() {
-    var tagged = state.entries.filter(function (e) { return e.bucket; }).sort(function (a, b) { return b.ts - a.ts; });
+    var tagged = state.entries.filter(function (e) { return e.bucket === 'planned' || e.bucket === 'fun'; }).sort(function (a, b) { return b.ts - a.ts; });
     if (tagged.length === 0) return '<p class="hint">No cash-outs yet.</p>';
     return tagged.map(function (e) {
       return '<div class="bucket-cashout-row"><div class="cashout-row-top">' +
@@ -3644,6 +4039,228 @@
   }
 
   // ---------------------------------------------------------------
+  // Trips: a separate budget that never touches the daily allowance,
+  // the buffer or the streak. Entries belong to a trip through
+  // bucket 'trip' + tripId.
+  // ---------------------------------------------------------------
+  function tripEntries(tripId) {
+    return state.entries.filter(function (e) { return e.bucket === 'trip' && e.tripId === tripId; });
+  }
+  function tripSpent(tripId) {
+    return tripEntries(tripId).reduce(function (s, e) { return s + e.amount; }, 0);
+  }
+  function currencyOptionsHtml(selected, extra) {
+    var seen = {};
+    var order = ['SEK'];
+    (extra || []).forEach(function (c) { if (c) order.push(c); });
+    state.trips.forEach(function (t) { order.push(t.currency); });
+    ['EUR', 'USD', 'THB'].forEach(function (c) { order.push(c); });
+    CURRENCIES.forEach(function (c) { order.push(c.code); });
+    return order.filter(function (c) { if (seen[c]) return false; seen[c] = true; return true; }).map(function (c) {
+      return '<option value="' + c + '"' + (c === selected ? ' selected' : '') + '>' + currencyLabel(c) + '</option>';
+    }).join('');
+  }
+
+  function tripCardHtml(t) {
+    var today = todayKey();
+    var flag = currencyInfo(t.currency).flag;
+    var spent = tripSpent(t.id);
+    var parts = [];
+    var status = '';
+    if (t.start && today < t.start) {
+      var d = dayDiff(today, t.start);
+      status = d === 1 ? 'Leaves tomorrow' : 'Leaves in ' + d + ' days';
+    } else if (t.end && today > t.end) {
+      status = 'Ended';
+    } else if (t.start) {
+      var dayNo = dayDiff(t.start, today) + 1;
+      var total = t.end ? dayDiff(t.start, t.end) + 1 : 0;
+      status = total ? 'Day ' + dayNo + ' of ' + total : 'Day ' + dayNo;
+    }
+    if (status) parts.push(status);
+    if (t.budget > 0) parts.push(formatMoney(spent) + ' of ' + formatMoney(t.budget));
+    else if (spent) parts.push(formatMoney(spent));
+    var sub2 = '';
+    if (t.rate > 0) sub2 = '1 ' + currencyInfo(t.currency).sym + ' = ' + formatRate(t.rate) + ' kr';
+    else sub2 = 'No rate yet — tap to set one';
+    var nudge = '';
+    if (t.start && today < t.start && dayDiff(today, t.start) <= 30 && !wasPrepared(t)) nudge = '<div class="trip-nudge">Not prepared for offline yet — tap to prepare</div>';
+    return '<button type="button" class="trip-card" data-trip="' + t.id + '">' +
+      '<span class="trip-flag">' + flag + '</span>' +
+      '<span class="trip-body"><span class="trip-title">' + t.name.replace(/</g, '&lt;') + '</span>' +
+      '<span class="trip-sub">' + parts.join(' · ') + '</span>' +
+      '<span class="trip-sub">' + sub2 + '</span>' + nudge + '</span>' +
+      '<span class="trip-chev">›</span></button>';
+  }
+
+  function renderTripCards() {
+    var el = document.getElementById('tripCards');
+    if (!el) return;
+    var today = todayKey();
+    var visible = state.trips.filter(function (t) { return !t.end || dayDiff(t.end, today) <= 14; });
+    visible.sort(function (a, b) { return (a.start || '9999') < (b.start || '9999') ? -1 : 1; });
+    el.innerHTML = visible.map(tripCardHtml).join('');
+    el.querySelectorAll('.trip-card').forEach(function (btn) {
+      btn.addEventListener('click', function () { openTripPanel(btn.dataset.trip); });
+    });
+  }
+
+  function tripsManageMarkup() {
+    return '<div class="field"><label>Trips</label>' +
+      '<p class="hint" style="margin:0 0 8px;">A trip has its own currency, rate and budget. Its expenses stay out of the daily budget and streak.</p>' +
+      '<div id="tripManageList"></div>' +
+      '<button type="button" class="btn btn-secondary" id="addTripBtn" style="width:100%;margin-top:6px;">Add a trip</button></div>';
+  }
+  function bindTripsManage() {
+    var list = document.getElementById('tripManageList');
+    list.innerHTML = state.trips.map(function (t) {
+      return '<button type="button" class="trip-row" data-trip="' + t.id + '">' + currencyInfo(t.currency).flag + ' ' + t.name.replace(/</g, '&lt;') +
+        '<span class="trip-row-sub">' + (t.start ? t.start : '') + (t.end ? ' → ' + t.end : '') + '</span></button>';
+    }).join('');
+    list.querySelectorAll('.trip-row').forEach(function (b) { b.addEventListener('click', function () { openTripPanel(b.dataset.trip); }); });
+    document.getElementById('addTripBtn').addEventListener('click', function () { openTripPanel(null); });
+  }
+
+  function openTripPanel(tripId) {
+    var existing = tripId ? tripById(tripId) : null;
+    var isEdit = !!existing;
+    var t = existing || { id: '', name: '', currency: 'THB', start: '', end: '', budget: null, rate: null, rateDate: null, rateSource: null };
+    var cur = t.currency;
+    panel.innerHTML =
+      '<h2>' + (isEdit ? 'Trip' : 'New trip') + '</h2>' +
+      '<div class="field"><label for="tripName">Name</label><input type="text" id="tripName" placeholder="Thailand 2027" autocomplete="off" value="' + t.name.replace(/"/g, '&quot;') + '"></div>' +
+      '<div class="field"><label for="tripCur">Currency</label><select id="tripCur" class="cur-select" style="width:100%;">' +
+      CURRENCIES.filter(function (c) { return c.code !== 'SEK'; }).map(function (c) {
+        return '<option value="' + c.code + '"' + (c.code === cur ? ' selected' : '') + '>' + c.flag + ' ' + c.code + ' — ' + c.name + '</option>';
+      }).join('') + '</select></div>' +
+      '<div class="field"><label>Dates</label><div class="amount-row"><input type="date" id="tripStart" value="' + (t.start || '') + '" aria-label="First day"><input type="date" id="tripEnd" value="' + (t.end || '') + '" aria-label="Last day"></div></div>' +
+      '<div class="field"><label for="tripBudget">Budget for the trip (kr, optional)</label><input type="text" inputmode="decimal" id="tripBudget" class="mono-input" placeholder="15000" autocomplete="off" value="' + (t.budget > 0 ? String(t.budget).replace('.', ',') : '') + '"></div>' +
+      '<div class="field"><label for="tripRate" id="tripRateLabel"></label>' +
+      '<div class="amount-row"><input type="text" inputmode="decimal" id="tripRate" class="mono-input" placeholder="0,3055" autocomplete="off" value="' + (t.rate > 0 ? String(t.rate).replace('.', ',') : '') + '">' +
+      '<button type="button" class="btn btn-secondary" id="tripUpdateRate" style="white-space:nowrap;">Update rate</button></div>' +
+      '<p class="hint" id="tripRateInfo"></p></div>' +
+      '<div class="field"><label>Be ready without internet</label><div id="tripReady" class="ready-list"><p class="hint">Checking…</p></div>' +
+      '<button type="button" class="btn btn-secondary" id="tripPrepare" style="width:100%;margin-top:8px;">Prepare for the trip</button>' +
+      '<p class="hint" id="tripPrepInfo">Do this once on Wi-Fi. It saves the app, the screenshot reader (about 10 MB) and the rate on this phone.</p></div>' +
+      (isEdit ? '<div class="field"><label>So far</label><p class="hint" id="tripSummary"></p></div>' : '') +
+      '<p class="hint" id="tripTzInfo"></p>' +
+      '<p class="dup-warning" id="tripError" hidden></p>' +
+      '<div class="panel-actions"><button class="btn btn-secondary" id="tripCancel">Cancel</button><button class="btn btn-primary" id="tripSave">' + (isEdit ? 'Save' : 'Add trip') + '</button></div>' +
+      (isEdit ? '<button class="scan-link" id="tripDelete">Delete this trip</button>' : '');
+    showPanel();
+
+    var rateEl = document.getElementById('tripRate');
+    var working = { rate: t.rate, rateDate: t.rateDate, rateSource: t.rateSource, rateFetchedAt: t.rateFetchedAt };
+
+    function curCode() { return document.getElementById('tripCur').value; }
+    function paintRateLabel() {
+      document.getElementById('tripRateLabel').textContent = '1 ' + curCode() + ' is worth (kr)';
+      var info = '';
+      if (working.rate > 0) {
+        info = working.rateSource === 'manual' ? 'Entered by hand.' : 'Saved ' + working.rateDate + ' from the ECB reference rates.';
+        info += ' This rate is used for every expense on the trip, with or without internet.';
+      } else info = 'No rate saved yet. Tap Update rate while online, or type one.';
+      document.getElementById('tripRateInfo').textContent = info;
+    }
+    function paintTz() {
+      document.getElementById('tripTzInfo').textContent = 'Rates update by themselves only while your phone is in its home time zone (' + (homeTz() || 'unknown') + '), and only until departure. Abroad nothing is fetched unless you tap Update rate.';
+    }
+    function paintSummary() {
+      var el = document.getElementById('tripSummary');
+      if (!el || !existing) return;
+      var spent = tripSpent(existing.id);
+      var n = tripEntries(existing.id).length;
+      var budget = existing.budget > 0 ? ' of ' + formatMoney(existing.budget) + ' (' + formatMoney(existing.budget - spent) + ' left)' : '';
+      var inCur = existing.rate > 0 ? ' ≈ ' + formatOrig(spent / existing.rate, existing.currency) : '';
+      el.textContent = n + (n === 1 ? ' expense' : ' expenses') + ' · ' + formatMoney(spent) + budget + inCur;
+    }
+    async function paintReady() {
+      var tmp = { rate: parseFloat((rateEl.value || '').replace(',', '.')) };
+      var st = await offlineStatus(tmp);
+      var row = function (ok, label) { return '<div class="ready-row ' + (ok ? 'ok' : 'todo') + '"><span>' + (ok ? '✔' : '○') + '</span>' + label + '</div>'; };
+      var box = document.getElementById('tripReady');
+      if (!box) return;
+      box.innerHTML = row(st.rate, 'Rate saved') + row(st.app, 'App works offline') + row(st.reader, 'Screenshot reader ready');
+    }
+    paintRateLabel(); paintTz(); paintSummary(); paintReady();
+    document.getElementById('tripCur').addEventListener('change', function () {
+      // a different currency needs its own rate
+      var r = rateFor(curCode(), null);
+      working = { rate: r, rateDate: state.fx ? state.fx.date : null, rateSource: r ? 'auto' : null };
+      rateEl.value = r ? String(r).replace('.', ',') : '';
+      paintRateLabel();
+    });
+    rateEl.addEventListener('input', function () {
+      var v = parseFloat(rateEl.value.replace(',', '.'));
+      if (v > 0) working = { rate: v, rateDate: todayKey(), rateSource: 'manual' };
+      else working = { rate: null, rateDate: null, rateSource: null };
+      paintRateLabel();
+    });
+    document.getElementById('tripUpdateRate').addEventListener('click', async function () {
+      var btn = this;
+      btn.disabled = true; btn.textContent = 'Fetching…';
+      var ok = await refreshRates();
+      var r = rateFor(curCode(), null);
+      btn.disabled = false; btn.textContent = 'Update rate';
+      var err = document.getElementById('tripError');
+      if (ok && r > 0) {
+        working = { rate: r, rateDate: state.fx.date, rateSource: 'auto', rateFetchedAt: Date.now() };
+        rateEl.value = String(r).replace('.', ',');
+        err.hidden = true;
+      } else { err.textContent = 'Could not fetch the rate. Check your connection, or type one.'; err.hidden = false; }
+      paintRateLabel(); paintReady();
+    });
+    document.getElementById('tripPrepare').addEventListener('click', async function () {
+      var btn = this, info = document.getElementById('tripPrepInfo');
+      btn.disabled = true;
+      var res = await prepareOffline(existing, function (m) { info.textContent = m; });
+      btn.disabled = false;
+      var r = existing ? existing.rate : null;
+      if (r > 0 && !rateEl.value) rateEl.value = String(r).replace('.', ',');
+      info.textContent = res.problems.length ? res.problems.join(' ') + ' Try again on Wi-Fi.' : 'Done. Test it: turn on airplane mode and open Ledger.';
+      paintReady();
+      renderTripCards();
+    });
+    document.getElementById('tripCancel').addEventListener('click', closePanel);
+    if (isEdit) {
+      document.getElementById('tripDelete').addEventListener('click', function () {
+        var n = tripEntries(existing.id).length;
+        var err = document.getElementById('tripError');
+        if (n) { err.textContent = n + ' expense' + (n === 1 ? ' belongs' : 's belong') + ' to this trip. Delete or move them first.'; err.hidden = false; return; }
+        state.trips = state.trips.filter(function (x) { return x.id !== existing.id; });
+        saveTrips(); touchSetting('trips'); scheduleSync(); closePanel(); render();
+      });
+    }
+    document.getElementById('tripSave').addEventListener('click', async function () {
+      var err = document.getElementById('tripError');
+      var name = document.getElementById('tripName').value.trim();
+      if (!name) { err.textContent = 'Give the trip a name.'; err.hidden = false; return; }
+      var start = document.getElementById('tripStart').value, end = document.getElementById('tripEnd').value;
+      if (start && end && end < start) { err.textContent = 'The last day is before the first day.'; err.hidden = false; return; }
+      var bRaw = parseFloat(document.getElementById('tripBudget').value.replace(',', '.'));
+      var rec = existing || { id: 'trip' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), createdAt: Date.now() };
+      var currencyChanged = existing && existing.currency !== curCode();
+      if (currencyChanged && tripEntries(existing.id).length) { err.textContent = 'This trip has expenses in ' + existing.currency + '. Keep its currency, or make a new trip.'; err.hidden = false; return; }
+      rec.name = name.slice(0, 80);
+      rec.currency = curCode();
+      rec.start = start || null; rec.end = end || null;
+      rec.budget = bRaw > 0 ? Math.round(bRaw * 100) / 100 : null;
+      if (working.rate > 0) { rec.rate = working.rate; rec.rateDate = working.rateDate; rec.rateSource = working.rateSource; rec.rateFetchedAt = working.rateFetchedAt || rec.rateFetchedAt || Date.now(); }
+      else { rec.rate = null; rec.rateDate = null; rec.rateSource = null; }
+      if (!existing) state.trips.push(rec);
+      // a new trip without a rate: try the table, then the network
+      if (!(rec.rate > 0)) {
+        var tr = rateFor(rec.currency, null);
+        if (!(tr > 0) && navigator.onLine !== false) { await refreshRates(); tr = rateFor(rec.currency, null); }
+        if (tr > 0) { rec.rate = tr; rec.rateDate = state.fx ? state.fx.date : todayKey(); rec.rateSource = 'auto'; rec.rateFetchedAt = Date.now(); }
+      }
+      homeTz();
+      saveTrips(); touchSetting('trips'); scheduleSync();
+      closePanel(); render();
+    });
+  }
+
+  // ---------------------------------------------------------------
   // Auto-categories: a purchase description that contains a rule's text
   // gets that rule's category. Without a matching rule Ledger falls back
   // to what the same shop was filed as before.
@@ -3702,6 +4319,24 @@
       if (!top || m[cat].n > m[top].n || (m[cat].n === m[top].n && m[cat].last > m[top].last)) top = cat;
     });
     return top ? { category: top, source: 'history' } : null;
+  }
+
+  // A parsed row starts in the currency it was read in, and in the trip its date falls in.
+  function prepareRows(rows) {
+    rows.forEach(function (row) {
+      row.currency = row.currency || 'SEK';
+      var tr = tripActiveOn(row.date);
+      row.tripId = tr ? tr.id : null;
+    });
+  }
+  function rowRate(row) {
+    if (row.currency === 'SEK') return 1;
+    if (row.manualRate > 0) return row.manualRate;
+    return rateFor(row.currency, row.tripId);
+  }
+  function rowSek(row) {
+    var r = rowRate(row);
+    return r > 0 ? toSek(row.amount, r) : null;
   }
 
   function applyAutoCategories(rows) {
@@ -4315,6 +4950,7 @@
       '<p class="hint">Used for the Month total in Analysis. If a month doesn\u2019t have that day, its last day is used instead.</p></div>' +
       bucketConfigMarkup() +
       badgesMarkup() +
+      tripsManageMarkup() +
       categoriesManageMarkup() +
       rulesManageMarkup() +
       '<div id="oneDriveSection">' + oneDriveMarkup() + '</div>' +
@@ -4368,6 +5004,7 @@
       scheduleSync();
     });
     document.getElementById('exportCsvBtn').addEventListener('click', downloadCsv);
+    bindTripsManage();
     bindCategoryManage();
     bindRulesManage();
     bindBadgeRowClicks('badgeRow');
@@ -4408,13 +5045,24 @@
   function bindReviewActions() {
     document.getElementById('cancelScan').addEventListener('click', closePanel);
     document.getElementById('saveScan').addEventListener('click', function () {
+      // every row in another currency needs a rate before anything is saved
+      var missing = parsedRows.filter(function (row) { return row.include && !(rowRate(row) > 0); });
+      if (missing.length) {
+        scanWarning = 'Add a rate for ' + missing.map(function (r) { return r.currency; }).filter(function (c, i, a) { return a.indexOf(c) === i; }).join(', ') + ' (or set the row to SEK) before adding.';
+        renderParsedRows();
+        return;
+      }
       parsedRows.forEach(function (row) {
         if (!row.include) return;
-        state.entries.push({
+        var rate = rowRate(row);
+        var entry = {
           id: Date.now().toString(36) + Math.random().toString(36).slice(2, 7),
-          date: row.date, amount: row.amount, description: row.description, ts: Date.now(), updatedAt: Date.now(),
+          date: row.date, amount: row.currency === 'SEK' ? row.amount : toSek(row.amount, rate), description: row.description, ts: Date.now(), updatedAt: Date.now(),
           category: row.category || null, updatedBy: oneDrive.accountLabel || null
-        });
+        };
+        if (row.currency !== 'SEK') { entry.currency = row.currency; entry.origAmount = row.amount; entry.rate = rate; }
+        if (row.tripId && tripById(row.tripId)) { entry.bucket = 'trip'; entry.tripId = row.tripId; }
+        state.entries.push(entry);
       });
       saveEntries();
       render();
@@ -4448,8 +5096,9 @@
 
   function runImportParse(text) {
     var rows = parseImportText(text);
-    parsedRows = rows.map(function (r) { return { amount: r.amount, description: r.description, date: r.date, dateFound: r.dateFound !== false, category: null, include: true }; });
+    parsedRows = rows.map(function (r) { return { amount: r.amount, description: r.description, date: r.date, dateFound: r.dateFound !== false, currency: r.currency || 'SEK', category: null, include: true }; });
     applyAutoCategories(parsedRows);
+      prepareRows(parsedRows);
     flagDuplicates();
     renderParsedRows();
   }
@@ -4492,9 +5141,27 @@
     runImportParse(text);
   }
 
+  var CUR_WORDS = 'thb|baht|eur|euro|usd|gbp|nok|dkk|jpy|chf|pln|czk|aud|cad|sgd|cny|try|isk|huf';
+  var CUR_STRIP_RE = new RegExp('kr|sek|\\u0e3f|\\u20ac|\\$|\\u00a3|\\b(?:' + CUR_WORDS + ')\\b', 'ig');
+  var CUR_FIND_RE = new RegExp('(\\u0e3f|\\u20ac|\\$|\\u00a3)|\\b(' + CUR_WORDS + ')\\b', 'i');
+  function currencyFromUnit(u) {
+    var l = String(u || '').toLowerCase();
+    if (l === '\u20ac' || l === 'eur' || l === 'euro') return 'EUR';
+    if (l === '$' || l === 'usd') return 'USD';
+    if (l === '\u00a3' || l === 'gbp') return 'GBP';
+    if (l === '\u0e3f' || l === 'thb' || l === 'baht') return 'THB';
+    if (!l || l === 'kr' || l === 'kn' || l === 'sek' || l === ':-') return 'SEK';
+    return l.toUpperCase();
+  }
+  // 'SEK' unless the text names another currency (symbol or code).
+  function detectCurrency(text) {
+    var m = String(text || '').match(CUR_FIND_RE);
+    return m ? currencyFromUnit(m[1] || m[2]) : 'SEK';
+  }
+
   function parseAmount(str) {
     if (!str) return null;
-    var s = String(str).replace(/kr/ig, '').trim().replace(/\s/g, '').replace(',', '.');
+    var s = String(str).replace(CUR_STRIP_RE, '').trim().replace(/\s/g, '').replace(',', '.');
     if (!/^-?\d+(\.\d+)?$/.test(s)) return null;
     var v = parseFloat(s);
     return isNaN(v) ? null : v;
@@ -4546,16 +5213,17 @@
         return;
       }
 
-      var amount = null, description = null, date = null;
+      var amount = null, description = null, date = null, currency = 'SEK';
       if (headerMap && headerMap.amount !== undefined) {
         amount = parseAmount(cells[headerMap.amount]);
+        if (amount !== null) currency = detectCurrency(cells[headerMap.amount]);
         description = headerMap.description !== undefined ? cells[headerMap.description] : null;
         date = headerMap.date !== undefined ? extractDate(cells[headerMap.date]) : null;
       }
       if (amount === null) {
         for (var i = cells.length - 1; i >= 0; i--) {
           var a = parseAmount(cells[i]);
-          if (a !== null) { amount = a; break; }
+          if (a !== null) { amount = a; currency = detectCurrency(cells[i]); break; }
         }
       }
       if (description === null) description = cells[0];
@@ -4571,7 +5239,8 @@
         amount: Math.round(amount * 100) / 100,
         description: (description || '').trim() || '(no description)',
         date: date || todayKey(),
-        dateFound: !!date
+        dateFound: !!date,
+        currency: currency
       });
     });
     return rows;
@@ -4579,7 +5248,8 @@
 
   function flagDuplicates() {
     parsedRows.forEach(function (row) {
-      var dup = findDuplicate({ date: row.date, amount: row.amount, description: row.description });
+      var sek = rowSek(row);
+      var dup = sek === null ? null : findDuplicate({ date: row.date, amount: sek, description: row.description });
       row.duplicate = !!dup;
       row.dupExcluded = row.duplicate;
       if (row.duplicate) row.include = false;
@@ -4588,7 +5258,8 @@
 
   // After the date of a row is edited: re-check it against what is already logged.
   function recheckDuplicate(row) {
-    var dup = !!findDuplicate({ date: row.date, amount: row.amount, description: row.description });
+    var sekNow = rowSek(row);
+    var dup = sekNow === null ? false : !!findDuplicate({ date: row.date, amount: sekNow, description: row.description });
     if (dup && !row.duplicate) { row.duplicate = true; row.include = false; row.dupExcluded = true; }
     else if (!dup && row.duplicate) {
       row.duplicate = false;
@@ -4714,7 +5385,13 @@
         '</select>' + (row.auto && row.category ? '<span class="auto-tag" title="' + (row.auto === 'rule' ? 'From your auto-category rules' : 'Same as the last time you bought here') + '">auto</span>' : '') +
         '</div>' +
         '<div class="scan-row-date"><input type="date" class="scan-date" data-idx="' + i + '" value="' + row.date + '" aria-label="Date">' +
+          '<select class="scan-cur" data-idx="' + i + '" aria-label="Currency">' + currencyOptionsHtml(row.currency, [row.currency]) + '</select>' +
+          (state.trips.length ? '<select class="scan-trip" data-idx="' + i + '" aria-label="Trip"><option value="">No trip</option>' +
+            state.trips.map(function (t) { return '<option value="' + t.id + '"' + (row.tripId === t.id ? ' selected' : '') + '>' + currencyInfo(t.currency).flag + ' ' + t.name.replace(/</g, '&lt;') + '</option>'; }).join('') + '</select>' : '') +
           (row.dateFound === false ? '<span class="date-warn">Date not found, using today</span>' : '') + '</div>' +
+        (row.currency !== 'SEK' ? '<div class="scan-row-fx">' + (rowRate(row) > 0
+            ? '\u2248 ' + formatMoney(rowSek(row)) + ' \u00b7 1 ' + row.currency + ' = ' + formatRate(rowRate(row)) + ' kr'
+            : '<span class="date-warn">No saved rate for ' + row.currency + '.</span> <input type="text" inputmode="decimal" class="scan-rate" data-idx="' + i + '" placeholder="kr per 1 ' + row.currency + '" value="' + (row.manualRate ? String(row.manualRate).replace('.', ',') : '') + '">') + '</div>' : '') +
         (row.remember ? '<div class="remember-note" data-idx="' + i + '">Always use <b>' + row.remember.category.replace(/</g, '&lt;') + '</b> for \u201c' + row.remember.text.replace(/</g, '&lt;') + '\u201d? ' +
           '<button type="button" class="remember-yes" data-idx="' + i + '">Remember</button>' +
           '<button type="button" class="remember-no" data-idx="' + i + '">No</button></div>' : '');
@@ -4730,6 +5407,32 @@
     document.getElementById('scanActions').style.display = 'flex';
     var rawBox = body.querySelector('.ocr-raw-text');
     if (rawBox) rawBox.addEventListener('focus', function () { rawBox.select(); });
+    body.querySelectorAll('.scan-cur').forEach(function (el) {
+      el.addEventListener('change', function () {
+        var row = parsedRows[+el.dataset.idx];
+        row.currency = el.value;
+        row.manualRate = null;
+        recheckDuplicate(row);
+        renderParsedRows();
+      });
+    });
+    body.querySelectorAll('.scan-trip').forEach(function (el) {
+      el.addEventListener('change', function () {
+        var row = parsedRows[+el.dataset.idx];
+        row.tripId = el.value || null;
+        recheckDuplicate(row);
+        renderParsedRows();
+      });
+    });
+    body.querySelectorAll('.scan-rate').forEach(function (el) {
+      el.addEventListener('change', function () {
+        var v = parseFloat(el.value.replace(',', '.'));
+        var row = parsedRows[+el.dataset.idx];
+        row.manualRate = v > 0 ? v : null;
+        recheckDuplicate(row);
+        renderParsedRows();
+      });
+    });
     body.querySelectorAll('.scan-date').forEach(function (el) {
       el.addEventListener('change', function () {
         var row = parsedRows[+el.dataset.idx];
@@ -4797,7 +5500,11 @@
   var ocrParseText = (function () {
     var WEEKDAYS = { 'söndag': 0, 'sondag': 0, 'måndag': 1, 'mandag': 1, 'tisdag': 2, 'onsdag': 3, 'torsdag': 4, 'fredag': 5, 'lördag': 6, 'lordag': 6 };
     var MONTHS = { jan: 0, feb: 1, mar: 2, apr: 3, maj: 4, jun: 5, jul: 6, aug: 7, sep: 8, okt: 9, nov: 10, dec: 11 };
-    var NUM = '(\\d{1,3}(?:[ \\u00a0]\\d{3})+|\\d+)(?:[.,](\\d{1,2}))?\\s*(?:kr|kn|sek|:-)';
+    var UNITS = 'kr|kn|sek|:-|baht|euro|\\u0e3f|\\u20ac|\\$|\\u00a3|thb|eur|usd|gbp|nok|dkk|jpy|chf|pln|czk|aud|cad|sgd|cny|try|isk|huf';
+    var NUM = '(\\d{1,3}(?:[ \\u00a0]\\d{3})+|\\d+)(?:[.,](\\d{1,2}))?\\s*(' + UNITS + ')(?![A-Za-z\\u00c5\\u00c4\\u00d6\\u00e5\\u00e4\\u00f6])';
+    // "\u20ac 9,99" / "THB 250" -> "9,99 \u20ac" / "250 THB"
+    var PRE_RE = /(^|[^A-Za-z0-9])(\u0e3f|\u20ac|\$|\u00a3|thb|eur|usd|gbp|nok|dkk|jpy|chf)\s?(\d{1,3}(?:[ \u00a0]\d{3})+|\d+)([.,]\d{1,2})?/gi;
+    function moveCurrencyAfter(s) { return s.replace(PRE_RE, function (m, a, c, n, d) { return a + n + (d || '') + ' ' + c; }); }
     var AMOUNT_RE = new RegExp('(^|[^\\d])([+\\-\\u2212\\u2013])?\\s?' + NUM, 'i');
     var AMOUNT_END_RE = new RegExp('(^|[^\\d])([+\\-\\u2212\\u2013])?\\s?' + NUM + '\\s*[>\\u203a\\u00bb)\\]]*\\s*$', 'i');
     var NOISE_RE = /^(behandlas|apple pay|google pay|månadsfaktura|reserverat|reserverad|swish|kortköp|köp)$/i;
@@ -4832,7 +5539,7 @@
     function readAmount(match) {
       var value = parseFloat(match[3].replace(/[  ]/g, '') + (match[4] ? '.' + match[4] : ''));
       var sign = match[2] || '';
-      return { value: sign === '-' || sign === '−' || sign === '–' ? -value : value, income: sign === '+' };
+      return { value: sign === '-' || sign === '−' || sign === '–' ? -value : value, income: sign === '+', cur: currencyFromUnit(match[5]) };
     }
 
     function cleanDescription(s) {
@@ -4881,8 +5588,8 @@
       var currentDate = null, payLines = 0;
 
       lines.forEach(function (rawLine) {
-        var line = rawLine;
-        var cline = canonLine(rawLine);
+        var line = moveCurrencyAfter(rawLine);
+        var cline = canonLine(line);
         var dateHit = dateFromLine(cline, today);
         var amtEnd = line.match(AMOUNT_END_RE);
         var amtAny = line.match(AMOUNT_RE);
@@ -4928,14 +5635,18 @@
         .filter(function (t) { return !t.amount.income && t.amount.value !== 0; })
         .map(function (t) {
           var found = t.date || t.inherit;
-          return { date: found || iso(today), dateFound: !!found, description: t.description, amount: Math.round(t.amount.value * 100) / 100 };
+          var row = { date: found || iso(today), dateFound: !!found, description: t.description, amount: Math.round(t.amount.value * 100) / 100 };
+          if (t.amount.cur && t.amount.cur !== 'SEK') row.currency = t.amount.cur;
+          return row;
         });
       out.warn = txs.length < expected || lost > 0;
       return out;
     };
   })();
 
-  var TESSERACT_URL = 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js';
+  var TESSERACT_URL = 'vendor/tesseract/tesseract.min.js';
+  var TESSERACT_CDN_URL = 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js';
+  var tesseractLocal = true;
   var tesseractLoading = null;
 
   function loadTesseract() {
@@ -4945,7 +5656,15 @@
         var el = document.createElement('script');
         el.src = TESSERACT_URL;
         el.onload = resolve;
-        el.onerror = function () { tesseractLoading = null; reject(new Error('load_failed')); };
+        el.onerror = function () {
+          // the bundled copy is missing: fall back to the CDN (needs a connection)
+          var cdn = document.createElement('script');
+          tesseractLocal = false;
+          cdn.src = TESSERACT_CDN_URL;
+          cdn.onload = resolve;
+          cdn.onerror = function () { tesseractLoading = null; reject(new Error('load_failed')); };
+          document.head.appendChild(cdn);
+        };
         document.head.appendChild(el);
       });
     }
@@ -4986,20 +5705,25 @@
     try {
       await loadTesseract();
       var canvas = await prepareScanImage(file);
-      worker = await window.Tesseract.createWorker('swe', 1, {
+      var readerOpts = tesseractLocal
+        ? { workerPath: absUrl('vendor/tesseract/worker.min.js'), corePath: absUrl('vendor/tesseract/'), langPath: absUrl('vendor/tesseract/lang/'), gzip: true, workerBlobURL: false }
+        : {};
+      readerOpts.logger = null;
+      worker = await window.Tesseract.createWorker('swe', 1, Object.assign(readerOpts, {
         logger: function (m) {
           if (m && m.status === 'recognizing text') showScanStatus('Reading text… ' + Math.round(m.progress * 100) + '%');
         }
-      });
+      }));
       await worker.setParameters({ tessedit_pageseg_mode: '6', preserve_interword_spaces: '1' });
       var result = await worker.recognize(canvas);
       lastOcrText = result.data.text || '';
       var ocrRows = ocrParseText(lastOcrText, new Date());
       scanWarning = ocrRows.warn ? 'The reader may have missed some rows or amounts. Compare this list with your screenshot.' : '';
       parsedRows = ocrRows.map(function (r) {
-        return { amount: r.amount, description: r.description, date: r.date, dateFound: r.dateFound, category: null, include: true };
+        return { amount: r.amount, description: r.description, date: r.date, dateFound: r.dateFound, currency: r.currency || 'SEK', category: null, include: true };
       });
       applyAutoCategories(parsedRows);
+      prepareRows(parsedRows);
       flagDuplicates();
       renderParsedRows();
     } catch (e) {
@@ -5034,6 +5758,7 @@
           };
         });
       applyAutoCategories(parsedRows);
+      prepareRows(parsedRows);
       flagDuplicates();
       renderParsedRows();
     } catch (e) {
@@ -5192,6 +5917,10 @@
   if (firstSyncActive) showFirstSyncPanel('syncing');
   else runStartupPrompts();
   initScanning();
+  if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
+    navigator.serviceWorker.register('sw.js').catch(function () {});
+  }
+  maybeAutoUpdateRates();
   handleOneDriveRedirect().then(function (handledRedirect) {
     if (firstSyncActive) { firstSyncActive = false; finishFirstSync(); }
     else if (!handledRedirect) startupSync();
