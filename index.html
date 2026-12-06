@@ -787,8 +787,8 @@
       localStorage.setItem(PROFILE_MIGRATION_KEY, '1');
     } catch (e) {}
   }
-  var NEW_CATEGORIES_V2 = ['Take-away', 'Coffee', 'Clothes'];
-  var DEFAULT_CATEGORIES = ['Food', 'Transport', 'Entertainment', 'Bills', 'Other', 'Take-away', 'Coffee', 'Clothes'];
+  var NEW_CATEGORIES_V2 = ['Take-away', 'Fika', 'Kläder'];
+  var DEFAULT_CATEGORIES = ['Mat', 'Transport', 'Nöje', 'Räkningar', 'Övrigt', 'Take-away', 'Fika', 'Kläder'];
   var UNCATEGORIZED = 'Uncategorized';
   var BUCKET_LABELS = { planned: 'Planned', fun: 'Fun', trip: 'Trip' };
   var FUN_MILESTONES = [20, 40, 60, 80, 100];
@@ -1122,11 +1122,11 @@
     try { return !!localStorage.getItem('ledger.prepared.' + trip.id); } catch (e) { return false; }
   }
 
-  // Words in a purchase description that mean a category, e.g. "ica" -> Food.
+  // Words in a purchase description that mean a category, e.g. "ica" -> Mat.
   // Seeded once per profile; after that the person owns the list.
   var STARTER_RULES = [
-    ['ICA', 'Food'], ['Coop', 'Food'], ['Thailaan', 'Food'], ['AM Store', 'Food'],
-    ['Hemköp', 'Food'], ['Willys', 'Food'], ['Lidl', 'Food']
+    ['ICA', 'Mat'], ['Coop', 'Mat'], ['Thailaan', 'Mat'], ['AM Store', 'Mat'],
+    ['Hemköp', 'Mat'], ['Willys', 'Mat'], ['Lidl', 'Mat']
   ];
 
   function loadState() {

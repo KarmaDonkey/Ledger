@@ -71,9 +71,10 @@ personlig lista som bara synkas mellan ens egna enheter.
 - En merge till `main` publicerar appen: fråga "Ska jag publicera vX till main?"
   och vänta på mitt ja.
 - **Ledger är helt på engelska** (beslutat 2026-12-06). En app har ett språk, inte
-  blandat. Ny text i gränssnittet skrivs på engelska. Översatt i v3.24; kategorier
-  som redan finns på enheterna behåller sina svenska namn. Svenska ord som appen läser in
-  från banken (t.ex. veckodagar i skärmdumpar) ska vara kvar.
+  blandat. Det som är hårdkodat i gränssnittet (knappar, rubriker, texter,
+  helgdagar) är på engelska; översatt i v3.24. Det jag själv kan ändra, som
+  kategorierna och reglerna för dem, får vara på svenska, även standardkategorierna.
+  Svenska ord som appen läser in från banken (t.ex. veckodagar i skärmdumpar) ska vara kvar.
 - Gemensamma regler för alla projekt finns i `KarmaDonkey/projekt-nav`
   (`konventioner/gemensamt.md` och `konventioner/familjeappar.md`).
 
