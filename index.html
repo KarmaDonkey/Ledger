@@ -798,7 +798,7 @@
     if (pct >= 60) return 'sunglasses';
     return 'plain';
   }
-  var APP_VERSION = '3.21';
+  var APP_VERSION = '3.22';
   var state = {
     entries: [], allowance: null, categories: [], monthStartDay: 1, view: 'history',
     buckets: { trackingStart: null, funTarget: null, funNote: '', settlements: [], transfers: [] }, badges: [],
@@ -1513,6 +1513,72 @@
   // account, then one in the account's own OneDrive. A new folder is only
   // created after the person confirmed it, so someone who is joining a shared
   // Ledger never ends up quietly syncing with an empty folder of their own.
+  // Ledger keeps its OneDrive folders inside a parent folder (FamilyApps) shared
+  // by the family apps. Older setups have them at the root; both are found.
+  var APPS_FOLDER = 'FamilyApps';
+
+  function itemPath(path) { return path.split('/').map(encodeURIComponent).join('/'); }
+
+  // A folder by path under the root of your own OneDrive, or null.
+  async function findFolder(token, path) {
+    var res = await graphFetch('/me/drive/root:/' + itemPath(path), token);
+    if (!res.ok) return null;
+    var j = await res.json();
+    if (!j.folder || !j.parentReference) return null;
+    return { driveId: j.parentReference.driveId, folderId: j.id };
+  }
+
+  async function ensureAppsFolder(token) {
+    var existing = await findFolder(token, APPS_FOLDER);
+    if (existing) return existing;
+    var res = await graphFetch('/me/drive/root/children', token, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: APPS_FOLDER, folder: {}, '@microsoft.graph.conflictBehavior': 'fail' })
+    });
+    if (res.ok) { var j = await res.json(); return { driveId: j.parentReference.driveId, folderId: j.id }; }
+    // created in the meantime by another device
+    return await findFolder(token, APPS_FOLDER);
+  }
+
+  // Create `name` inside FamilyApps (which is created first if needed).
+  async function createFolderInApps(token, name) {
+    var apps = await ensureAppsFolder(token);
+    if (!apps) return null;
+    var res = await graphFetch('/drives/' + apps.driveId + '/items/' + apps.folderId + '/children', token, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: name, folder: {}, '@microsoft.graph.conflictBehavior': 'fail' })
+    });
+    if (res.ok) { var j = await res.json(); return { driveId: j.parentReference.driveId, folderId: j.id }; }
+    return await findFolder(token, APPS_FOLDER + '/' + name);
+  }
+
+  // Move the existing root-level Ledger folders into FamilyApps. A move keeps
+  // each folder's id, so sync on every device and the sharing with other
+  // people carry on unchanged.
+  async function moveLedgerFolders() {
+    var token = await getOneDriveAccessToken();
+    if (!token) throw new Error('no_token');
+    var apps = await ensureAppsFolder(token);
+    if (!apps) throw new Error('resolve_failed');
+    var results = [];
+    var names = ['Ledger', PERSONAL_FOLDER];
+    for (var n = 0; n < names.length; n++) {
+      var name = names[n];
+      var atRoot = await findFolder(token, name);
+      if (!atRoot) {
+        var inApps = await findFolder(token, APPS_FOLDER + '/' + name);
+        results.push({ name: name, status: inApps ? 'already' : 'missing' });
+        continue;
+      }
+      var res = await graphFetch('/drives/' + atRoot.driveId + '/items/' + atRoot.folderId, token, {
+        method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ parentReference: { id: apps.folderId }, name: name, '@microsoft.graph.conflictBehavior': 'fail' })
+      });
+      results.push({ name: name, status: res.ok ? 'moved' : (res.status === 409 ? 'exists' : 'failed') });
+    }
+    return results;
+  }
+
   async function resolveLedgerLocation(token) {
     if (oneDrive.remoteRef) return oneDrive.remoteRef;
     var sharedRes = await graphFetch('/me/drive/sharedWithMe', token);
@@ -1530,21 +1596,11 @@
         };
       }
     }
-    var own = await graphFetch('/me/drive/root:/Ledger', token);
-    if (own.ok) {
-      var ownJson = await own.json();
-      return { driveId: ownJson.parentReference.driveId, folderId: ownJson.id, mode: 'own' };
-    }
+    var found = (await findFolder(token, APPS_FOLDER + '/Ledger')) || (await findFolder(token, 'Ledger'));
+    if (found) return { driveId: found.driveId, folderId: found.folderId, mode: 'own' };
     if (!oneDrive.allowCreate) throw new Error('no_ledger_found');
-    var createRes = await graphFetch('/me/drive/root/children', token, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name: 'Ledger', folder: {}, '@microsoft.graph.conflictBehavior': 'fail' })
-    });
-    if (createRes.ok) {
-      var createdJson = await createRes.json();
-      return { driveId: createdJson.parentReference.driveId, folderId: createdJson.id, mode: 'own' };
-    }
+    var made = await createFolderInApps(token, 'Ledger');
+    if (made) return { driveId: made.driveId, folderId: made.folderId, mode: 'own' };
     throw new Error('resolve_failed');
   }
 
@@ -1556,21 +1612,10 @@
 
   async function resolvePersonalLocation(token) {
     if (oneDrive.personalRef) return oneDrive.personalRef;
-    var existing = await graphFetch('/me/drive/root:/' + encodeURIComponent(PERSONAL_FOLDER), token);
-    if (existing.ok) {
-      var existingJson = await existing.json();
-      return { driveId: existingJson.parentReference.driveId, folderId: existingJson.id };
-    }
-    if (existing.status !== 404) throw new Error('resolve_failed');
-    var createRes = await graphFetch('/me/drive/root/children', token, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name: PERSONAL_FOLDER, folder: {}, '@microsoft.graph.conflictBehavior': 'fail' })
-    });
-    if (createRes.ok) {
-      var createdJson = await createRes.json();
-      return { driveId: createdJson.parentReference.driveId, folderId: createdJson.id };
-    }
+    var existing = (await findFolder(token, APPS_FOLDER + '/' + PERSONAL_FOLDER)) || (await findFolder(token, PERSONAL_FOLDER));
+    if (existing) return existing;
+    var madeP = await createFolderInApps(token, PERSONAL_FOLDER);
+    if (madeP) return madeP;
     throw new Error('resolve_failed');
   }
 
@@ -4459,6 +4504,12 @@
       if (!isShared) {
         html += '<p class="hint" style="margin-top:8px;">This personal list syncs between your own devices through a private folder (\u201c' + PERSONAL_FOLDER + '\u201d) in your OneDrive. It is never shared with anyone.</p>';
       }
+      if (!(isShared && oneDrive.remoteRef && oneDrive.remoteRef.mode === 'shared')) {
+        html += '<div style="margin-top:12px;"><label style="display:block;font-size:12px;color:var(--ink-soft);margin-bottom:6px;">Folder location</label>' +
+          '<p class="hint" style="margin:0 0 6px;">New Ledger folders are created inside \u201c' + APPS_FOLDER + '\u201d in your OneDrive. Folders made earlier sit at the top level and keep working; you can move them in. Sync and sharing carry on unchanged.</p>' +
+          '<button type="button" class="btn btn-secondary" id="oneDriveMoveFolders" style="width:100%;">Move my Ledger folders into ' + APPS_FOLDER + '</button>' +
+          '<div id="oneDriveMoveStatus" class="hint" style="margin-top:6px;"></div></div>';
+      }
       if (isShared && oneDrive.remoteRef && oneDrive.remoteRef.mode === 'own') {
         html += '<div style="margin-top:12px;"><label style="display:block;font-size:12px;color:var(--ink-soft);margin-bottom:6px;">Who has access</label>' +
           '<div id="oneDrivePermissionsList" class="hint">Loading…</div></div>';
@@ -4883,6 +4934,32 @@
         oneDrive.signInExpired = false;
         saveOneDriveConfig();
         refreshOneDriveSection();
+      });
+    }
+    var moveBtn = document.getElementById('oneDriveMoveFolders');
+    if (moveBtn) {
+      var armed = false;
+      moveBtn.addEventListener('click', async function () {
+        var status = document.getElementById('oneDriveMoveStatus');
+        if (!armed) {
+          armed = true;
+          moveBtn.textContent = 'Tap again to move the folders';
+          status.textContent = 'This moves \u201cLedger\u201d and \u201c' + PERSONAL_FOLDER + '\u201d into \u201c' + APPS_FOLDER + '\u201d. Nothing is copied or deleted.';
+          return;
+        }
+        moveBtn.disabled = true;
+        status.textContent = 'Moving\u2026';
+        try {
+          var results = await moveLedgerFolders();
+          var say = { moved: 'moved', already: 'already in ' + APPS_FOLDER, missing: 'not found', exists: APPS_FOLDER + ' already has a folder with that name \u2014 left where it is', failed: 'could not be moved' };
+          status.textContent = results.map(function (r) { return '\u201c' + r.name + '\u201d: ' + say[r.status]; }).join('. ') + '.';
+          if (results.some(function (r) { return r.status === 'moved'; })) status.textContent += ' Press Sync now to check that everything still works.';
+        } catch (e) {
+          status.textContent = 'Could not move the folders. Check your connection and sign-in, then try again.';
+        }
+        moveBtn.disabled = false;
+        moveBtn.textContent = 'Move my Ledger folders into ' + APPS_FOLDER;
+        armed = false;
       });
     }
     var createLedgerBtn = document.getElementById('oneDriveCreateLedger');
