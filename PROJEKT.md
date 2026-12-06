@@ -24,8 +24,6 @@ personlig lista som bara synkas mellan ens egna enheter.
   vid långsam uppkoppling), filerna i `vendor/tesseract/` cache först.
 - `vendor/tesseract/`: Tesseract.js med svensk språkfil, för att läsa
   skärmdumpar från banken direkt på telefonen.
-- `shoppinglista.html`: en tidig version av Shoppinglistan som ligger kvar här
-  sedan 2026-09-20. Används inte av Ledger (se Öppna frågor).
 - `README.md`, `PROJEKT.md` (den här filen).
 
 ## Funktioner hittills
@@ -79,7 +77,6 @@ personlig lista som bara synkas mellan ens egna enheter.
 
 ## Öppna frågor
 
-- Ska `shoppinglista.html` ligga kvar i det här repot?
 - Ska gränssnittet bli svenskt?
 
 ## Relaterade projekt
