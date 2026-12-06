@@ -798,7 +798,7 @@
     if (pct >= 60) return 'sunglasses';
     return 'plain';
   }
-  var APP_VERSION = '3.22';
+  var APP_VERSION = '3.23';
   var state = {
     entries: [], allowance: null, categories: [], monthStartDay: 1, view: 'history',
     buckets: { trackingStart: null, funTarget: null, funNote: '', settlements: [], transfers: [] }, badges: [],
@@ -810,7 +810,7 @@
   var oneDrive = {
     clientId: null, refreshToken: null, remoteRef: null, lastSyncedAt: null, lastEtag: null, accountLabel: null,
     personalRef: null, personalLastSyncedAt: null, allowCreate: false,
-    signInExpired: false, autoSignIn: true,
+    signInExpired: false, autoSignIn: true, foldersInApps: false,
     accessToken: null, accessTokenExpiry: 0, syncing: false, lastError: null
   };
   var storageStatus = { ok: null, lastSaved: null };
@@ -1204,6 +1204,7 @@
         oneDrive.autoSignIn = od.autoSignIn !== false;
         oneDrive.personalLastSyncedAt = od.personalLastSyncedAt || null;
         oneDrive.accountLabel = od.accountLabel || null;
+        oneDrive.foldersInApps = od.foldersInApps === true;
       }
     } catch (e) {}
     try {
@@ -1322,6 +1323,7 @@
         personalRef: oneDrive.personalRef,
         signInExpired: oneDrive.signInExpired,
         autoSignIn: oneDrive.autoSignIn,
+        foldersInApps: oneDrive.foldersInApps === true,
         personalLastSyncedAt: oneDrive.personalLastSyncedAt,
         accountLabel: oneDrive.accountLabel
       }));
@@ -1555,6 +1557,27 @@
   // Move the existing root-level Ledger folders into FamilyApps. A move keeps
   // each folder's id, so sync on every device and the sharing with other
   // people carry on unchanged.
+  // Show the move button only while an old top-level Ledger folder exists.
+  // Once none is left, remember it and stop looking.
+  async function checkLegacyFolders() {
+    var block = document.getElementById('oneDriveFolderBlock');
+    if (!block || oneDrive.foldersInApps || !oneDrive.refreshToken) return;
+    try {
+      var token = await getOneDriveAccessToken();
+      if (!token) return;
+      var exists = false, unknown = false;
+      var names = ['Ledger', PERSONAL_FOLDER];
+      for (var i = 0; i < names.length; i++) {
+        var res = await graphFetch('/me/drive/root:/' + itemPath(names[i]), token);
+        if (res.ok) { var j = await res.json(); if (j.folder) exists = true; }
+        else if (res.status !== 404) unknown = true;
+      }
+      var stillThere = document.getElementById('oneDriveFolderBlock');
+      if (exists) { if (stillThere) stillThere.hidden = false; }
+      else if (!unknown) { oneDrive.foldersInApps = true; saveOneDriveConfig(); }
+    } catch (e) {}
+  }
+
   async function moveLedgerFolders() {
     var token = await getOneDriveAccessToken();
     if (!token) throw new Error('no_token');
@@ -4504,8 +4527,8 @@
       if (!isShared) {
         html += '<p class="hint" style="margin-top:8px;">This personal list syncs between your own devices through a private folder (\u201c' + PERSONAL_FOLDER + '\u201d) in your OneDrive. It is never shared with anyone.</p>';
       }
-      if (!(isShared && oneDrive.remoteRef && oneDrive.remoteRef.mode === 'shared')) {
-        html += '<div style="margin-top:12px;"><label style="display:block;font-size:12px;color:var(--ink-soft);margin-bottom:6px;">Folder location</label>' +
+      if (!oneDrive.foldersInApps && !(isShared && oneDrive.remoteRef && oneDrive.remoteRef.mode === 'shared')) {
+        html += '<div id="oneDriveFolderBlock" hidden style="margin-top:12px;"><label style="display:block;font-size:12px;color:var(--ink-soft);margin-bottom:6px;">Folder location</label>' +
           '<p class="hint" style="margin:0 0 6px;">New Ledger folders are created inside \u201c' + APPS_FOLDER + '\u201d in your OneDrive. Folders made earlier sit at the top level and keep working; you can move them in. Sync and sharing carry on unchanged.</p>' +
           '<button type="button" class="btn btn-secondary" id="oneDriveMoveFolders" style="width:100%;">Move my Ledger folders into ' + APPS_FOLDER + '</button>' +
           '<div id="oneDriveMoveStatus" class="hint" style="margin-top:6px;"></div></div>';
@@ -4936,6 +4959,7 @@
         refreshOneDriveSection();
       });
     }
+    checkLegacyFolders();
     var moveBtn = document.getElementById('oneDriveMoveFolders');
     if (moveBtn) {
       var armed = false;
@@ -4954,6 +4978,8 @@
           var say = { moved: 'moved', already: 'already in ' + APPS_FOLDER, missing: 'not found', exists: APPS_FOLDER + ' already has a folder with that name \u2014 left where it is', failed: 'could not be moved' };
           status.textContent = results.map(function (r) { return '\u201c' + r.name + '\u201d: ' + say[r.status]; }).join('. ') + '.';
           if (results.some(function (r) { return r.status === 'moved'; })) status.textContent += ' Press Sync now to check that everything still works.';
+          // nothing left at the top level: this button is not needed again
+          if (results.every(function (r) { return r.status === 'moved' || r.status === 'already' || r.status === 'missing'; })) { oneDrive.foldersInApps = true; saveOneDriveConfig(); }
         } catch (e) {
           status.textContent = 'Could not move the folders. Check your connection and sign-in, then try again.';
         }
@@ -4975,6 +5001,7 @@
         oneDrive.remoteRef = null;
         oneDrive.personalRef = null;
         oneDrive.accountLabel = null;
+        oneDrive.foldersInApps = false;
         oneDrive.lastSyncedAt = null;
         oneDrive.personalLastSyncedAt = null;
         oneDrive.lastEtag = null;
