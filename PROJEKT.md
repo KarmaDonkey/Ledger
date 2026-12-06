@@ -70,14 +70,17 @@ personlig lista som bara synkas mellan ens egna enheter.
   commit-meddelandet, t.ex. "(v3.24)".
 - En merge till `main` publicerar appen: fråga "Ska jag publicera vX till main?"
   och vänta på mitt ja.
-- Gränssnittet är i dag på engelska. Regeln för familjeapparna är svenskt GUI
-  och engelska namn; ändra inte språket utan att jag ber om det.
+- **Ledger är helt på engelska** (beslutat 2026-12-06). En app har ett språk, inte
+  blandat. Ny text i gränssnittet skrivs på engelska. Svenska ord som appen läser in
+  från banken (t.ex. veckodagar i skärmdumpar) ska vara kvar.
 - Gemensamma regler för alla projekt finns i `KarmaDonkey/projekt-nav`
   (`konventioner/gemensamt.md` och `konventioner/familjeappar.md`).
 
 ## Öppna frågor
 
-- Ska gränssnittet bli svenskt?
+- Ska den svenska som finns kvar i gränssnittet översättas? Det gäller
+  standardkategorierna (Kläder, Nöje, Räkningar, Övrigt), helgdagarnas namn,
+  växeln Gemensam/Personlig, "God Jul!", "Fortsätt så!" och inbjudningstexten i OneDrive.
 
 ## Relaterade projekt
 
