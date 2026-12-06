@@ -38,7 +38,7 @@ personlig lista som bara synkas mellan ens egna enheter.
   börjar den dag spårningen startade.
 - **Resor och valuta:** resor med egen budget, utgifter i utländsk valuta,
   kurser från frankfurter.dev (ECB) som sparas för offline.
-- **Gemensam/Personlig:** en växel mellan den delade profilen och den egna.
+- **Shared/Personal:** en växel mellan den delade profilen och den egna.
   Helt separata data.
 - **OneDrive-synk** (se projekt-nav `monster/onedrive.md`): Microsoft-inloggning
   med PKCE, Client ID skrivs in i appen (eller via QR-kod/länk till en ny enhet).
@@ -71,16 +71,11 @@ personlig lista som bara synkas mellan ens egna enheter.
 - En merge till `main` publicerar appen: fråga "Ska jag publicera vX till main?"
   och vänta på mitt ja.
 - **Ledger är helt på engelska** (beslutat 2026-12-06). En app har ett språk, inte
-  blandat. Ny text i gränssnittet skrivs på engelska. Svenska ord som appen läser in
+  blandat. Ny text i gränssnittet skrivs på engelska. Översatt i v3.24; kategorier
+  som redan finns på enheterna behåller sina svenska namn. Svenska ord som appen läser in
   från banken (t.ex. veckodagar i skärmdumpar) ska vara kvar.
 - Gemensamma regler för alla projekt finns i `KarmaDonkey/projekt-nav`
   (`konventioner/gemensamt.md` och `konventioner/familjeappar.md`).
-
-## Öppna frågor
-
-- Ska den svenska som finns kvar i gränssnittet översättas? Det gäller
-  standardkategorierna (Kläder, Nöje, Räkningar, Övrigt), helgdagarnas namn,
-  växeln Gemensam/Personlig, "God Jul!", "Fortsätt så!" och inbjudningstexten i OneDrive.
 
 ## Relaterade projekt
 
