@@ -584,6 +584,10 @@
   .trip-chev { font-size: 22px; color: var(--ink-faint); }
   .trip-row { display: flex; justify-content: space-between; align-items: center; width: 100%; margin: 0 0 8px; padding: 10px 12px; border: 1px solid var(--hairline); border-radius: 10px; background: var(--surface-2); color: var(--ink); font: inherit; cursor: pointer; text-align: left; }
   .trip-row-sub { font-size: 12px; color: var(--ink-soft); }
+  .icon-row { display: flex; flex-wrap: wrap; gap: 6px; }
+  .icon-opt { font-size: 20px; line-height: 1; min-width: 40px; height: 40px; padding: 0 8px; border: 1px solid var(--hairline); border-radius: 10px; background: var(--surface-2); color: var(--ink); font-family: inherit; cursor: pointer; }
+  .icon-opt.icon-auto { font-size: 13px; }
+  .icon-opt.active { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 18%, var(--surface-2)); }
   .ready-list { display: flex; flex-direction: column; gap: 4px; }
   .ready-row { font-size: 13.5px; display: flex; gap: 8px; align-items: center; }
   .ready-row.ok { color: var(--good); }
@@ -798,7 +802,7 @@
     if (pct >= 60) return 'sunglasses';
     return 'plain';
   }
-  var APP_VERSION = '3.24';
+  var APP_VERSION = '3.25';
   var state = {
     entries: [], allowance: null, categories: [], monthStartDay: 1, view: 'history',
     buckets: { trackingStart: null, funTarget: null, funNote: '', settlements: [], transfers: [] }, badges: [],
@@ -947,10 +951,13 @@
   function dayDiff(fromKey, toKey) {
     return Math.round((new Date(toKey + 'T00:00:00') - new Date(fromKey + 'T00:00:00')) / 86400000);
   }
-  // The trip a date falls within (its start and end are optional).
-  function tripActiveOn(dateKey) {
+  // The trip or event a date falls within (its start and end are optional).
+  // With foreignOnly, only a trip in another currency counts: during one, every
+  // expense is probably part of it. An event such as Christmas is not assumed.
+  function tripActiveOn(dateKey, foreignOnly) {
     for (var i = 0; i < state.trips.length; i++) {
       var t = state.trips[i];
+      if (foreignOnly && t.currency === 'SEK') continue;
       if (t.start && dateKey < t.start) continue;
       if (t.end && dateKey > t.end) continue;
       if (!t.start && !t.end) continue;
@@ -958,7 +965,11 @@
     }
     return null;
   }
-  function tripLabel(t) { return t ? currencyInfo(t.currency).flag + ' ' + t.name : 'Trip'; }
+  // Symbols to pick for a trip or event. With none picked, a trip abroad shows its flag.
+  var TRIP_ICONS = ['\uD83C\uDF84', '\uD83C\uDF81', '\uD83C\uDF82', '\uD83C\uDF89', '\uD83C\uDF83', '\uD83D\uDC23', '\u2764\uFE0F', '\u2708\uFE0F', '\uD83C\uDFD6\uFE0F', '\uD83C\uDFBF', '\uD83D\uDECD\uFE0F', '\uD83C\uDFE0'];
+  function tripIcon(t) { return t.icon || (t.currency === 'SEK' ? '\uD83C\uDF81' : currencyInfo(t.currency).flag); }
+  function tripLabel(t) { return t ? tripIcon(t) + ' ' + t.name : 'Trip'; }
+  function newTripId() { return 'trip' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5); }
 
   // Kronor per 1 unit of `code`: a trip's own saved rate first, then the saved table.
   function rateFor(code, tripId) {
@@ -1044,6 +1055,7 @@
     var startOfToday = new Date(today + 'T00:00:00').getTime();
     var stale = !state.fx || !state.fx.fetchedAt || Date.now() - state.fx.fetchedAt > 7 * 86400000;
     var due = state.trips.some(function (t) {
+      if (t.currency === 'SEK') return false;
       if (t.rateSource === 'manual' && t.rate > 0) return false;
       if (!t.rate) return true;
       if (!t.start) return false;
@@ -1797,6 +1809,7 @@
             rateDate: d(x.rateDate),
             rateSource: x.rateSource === 'manual' ? 'manual' : (x.rateSource === 'auto' ? 'auto' : null),
             rateFetchedAt: num(x.rateFetchedAt) ? x.rateFetchedAt : null,
+            icon: (typeof x.icon === 'string' && x.icon && x.icon.length <= 16) ? x.icon : null,
             createdAt: num(x.createdAt) ? x.createdAt : 0
           };
         })
@@ -3735,7 +3748,7 @@
       html += '<button type="button" class="cat-chip' + ((selected || '') === o.id ? ' active' : '') + '" data-bucket="' + o.id + '">' + o.label + '</button>';
     });
     state.trips.forEach(function (t) {
-      html += '<button type="button" class="cat-chip' + (selected === 'trip' && selectedTrip === t.id ? ' active' : '') + '" data-bucket="trip" data-trip="' + t.id + '">' + currencyInfo(t.currency).flag + ' ' + t.name.replace(/</g, '&lt;') + '</button>';
+      html += '<button type="button" class="cat-chip' + (selected === 'trip' && selectedTrip === t.id ? ' active' : '') + '" data-bucket="trip" data-trip="' + t.id + '">' + tripIcon(t) + ' ' + t.name.replace(/</g, '&lt;') + '</button>';
     });
     html += '</div><p class="hint">A planned purchase counts against this period’s buffer instead of today’s allowance. A Fun purchase draws from your Fun savings. Either way it won’t count against today’s budget or your streak — but only if there’s enough available.</p>' +
       '<div id="bucketTagWarning"></div></div>';
@@ -3755,7 +3768,7 @@
     var initialCurrency = hadCurrency ? existingEntry.currency : 'SEK';
     if (!isEdit) {
       // while a trip is on, a new expense starts in the trip's currency and budget
-      var onTrip = tripActiveOn(initialDate);
+      var onTrip = tripActiveOn(initialDate, true);
       if (onTrip) { initialCurrency = onTrip.currency; selectedBucket = 'trip'; selectedTrip = onTrip.id; }
     }
 
@@ -3842,7 +3855,7 @@
         hint.textContent = (mag > 0 ? '\u2248 ' + formatMoney(toSek(mag, rate)) + ' \u00b7 ' : '') + '1 ' + code + ' = ' + formatRate(rate) + ' kr';
       } else {
         wrap.hidden = false;
-        hint.textContent = 'No saved rate for ' + code + '. Type one below, or update rates in Settings \u2192 Trips when you are online.';
+        hint.textContent = 'No saved rate for ' + code + '. Type one below, or update rates in Settings \u2192 Trips & events when you are online.';
       }
     }
     document.getElementById('currencySel').addEventListener('change', updateFx);
@@ -4131,13 +4144,15 @@
 
   function tripCardHtml(t) {
     var today = todayKey();
-    var flag = currencyInfo(t.currency).flag;
+    var flag = tripIcon(t);
+    var abroad = t.currency !== 'SEK';
     var spent = tripSpent(t.id);
     var parts = [];
     var status = '';
     if (t.start && today < t.start) {
       var d = dayDiff(today, t.start);
-      status = d === 1 ? 'Leaves tomorrow' : 'Leaves in ' + d + ' days';
+      var verb = abroad ? 'Leaves' : 'Starts';
+      status = d === 1 ? verb + ' tomorrow' : verb + ' in ' + d + ' days';
     } else if (t.end && today > t.end) {
       status = 'Ended';
     } else if (t.start) {
@@ -4149,15 +4164,17 @@
     if (t.budget > 0) parts.push(formatMoney(spent) + ' of ' + formatMoney(t.budget));
     else if (spent) parts.push(formatMoney(spent));
     var sub2 = '';
-    if (t.rate > 0) sub2 = '1 ' + currencyInfo(t.currency).sym + ' = ' + formatRate(t.rate) + ' kr';
+    if (!abroad) {
+      if (t.budget > 0) sub2 = t.budget - spent >= 0 ? formatMoney(t.budget - spent) + ' left' : formatMoney(spent - t.budget) + ' over budget';
+    } else if (t.rate > 0) sub2 = '1 ' + currencyInfo(t.currency).sym + ' = ' + formatRate(t.rate) + ' kr';
     else sub2 = 'No rate yet — tap to set one';
     var nudge = '';
-    if (t.start && today < t.start && dayDiff(today, t.start) <= 30 && !wasPrepared(t)) nudge = '<div class="trip-nudge">Not prepared for offline yet — tap to prepare</div>';
+    if (abroad && t.start && today < t.start && dayDiff(today, t.start) <= 30 && !wasPrepared(t)) nudge = '<div class="trip-nudge">Not prepared for offline yet — tap to prepare</div>';
     return '<button type="button" class="trip-card" data-trip="' + t.id + '">' +
       '<span class="trip-flag">' + flag + '</span>' +
       '<span class="trip-body"><span class="trip-title">' + t.name.replace(/</g, '&lt;') + '</span>' +
       '<span class="trip-sub">' + parts.join(' · ') + '</span>' +
-      '<span class="trip-sub">' + sub2 + '</span>' + nudge + '</span>' +
+      (sub2 ? '<span class="trip-sub">' + sub2 + '</span>' : '') + nudge + '</span>' +
       '<span class="trip-chev">›</span></button>';
   }
 
@@ -4174,15 +4191,15 @@
   }
 
   function tripsManageMarkup() {
-    return '<div class="field"><label>Trips</label>' +
-      '<p class="hint" style="margin:0 0 8px;">A trip has its own currency, rate and budget. Its expenses stay out of the daily budget and streak.</p>' +
+    return '<div class="field"><label>Trips &amp; events</label>' +
+      '<p class="hint" style="margin:0 0 8px;">A trip or event, such as a holiday abroad or Christmas, has its own budget. A trip abroad also has a currency and rate. Its expenses stay out of the daily budget and streak.</p>' +
       '<div id="tripManageList"></div>' +
-      '<button type="button" class="btn btn-secondary" id="addTripBtn" style="width:100%;margin-top:6px;">Add a trip</button></div>';
+      '<button type="button" class="btn btn-secondary" id="addTripBtn" style="width:100%;margin-top:6px;">Add a trip or event</button></div>';
   }
   function bindTripsManage() {
     var list = document.getElementById('tripManageList');
     list.innerHTML = state.trips.map(function (t) {
-      return '<button type="button" class="trip-row" data-trip="' + t.id + '">' + currencyInfo(t.currency).flag + ' ' + t.name.replace(/</g, '&lt;') +
+      return '<button type="button" class="trip-row" data-trip="' + t.id + '">' + tripIcon(t) + ' ' + t.name.replace(/</g, '&lt;') +
         '<span class="trip-row-sub">' + (t.start ? t.start : '') + (t.end ? ' → ' + t.end : '') + '</span></button>';
     }).join('');
     list.querySelectorAll('.trip-row').forEach(function (b) { b.addEventListener('click', function () { openTripPanel(b.dataset.trip); }); });
@@ -4192,17 +4209,23 @@
   function openTripPanel(tripId) {
     var existing = tripId ? tripById(tripId) : null;
     var isEdit = !!existing;
-    var t = existing || { id: '', name: '', currency: 'THB', start: '', end: '', budget: null, rate: null, rateDate: null, rateSource: null };
+    var t = existing || { id: '', name: '', currency: 'SEK', icon: null, start: '', end: '', budget: null, rate: null, rateDate: null, rateSource: null };
     var cur = t.currency;
+    var pickedIcon = t.icon || '';
     panel.innerHTML =
-      '<h2>' + (isEdit ? 'Trip' : 'New trip') + '</h2>' +
-      '<div class="field"><label for="tripName">Name</label><input type="text" id="tripName" placeholder="Thailand 2027" autocomplete="off" value="' + t.name.replace(/"/g, '&quot;') + '"></div>' +
+      '<h2>' + (isEdit ? 'Trip or event' : 'New trip or event') + '</h2>' +
+      '<div class="field"><label for="tripName">Name</label><input type="text" id="tripName" placeholder="Thailand 2027, Christmas…" autocomplete="off" value="' + t.name.replace(/"/g, '&quot;') + '"></div>' +
+      '<div class="field"><label>Symbol</label><div class="icon-row" id="tripIcons">' +
+      '<button type="button" class="icon-opt icon-auto' + (pickedIcon === '' ? ' active' : '') + '" data-icon="">Auto</button>' +
+      TRIP_ICONS.map(function (ic) { return '<button type="button" class="icon-opt' + (pickedIcon === ic ? ' active' : '') + '" data-icon="' + ic + '">' + ic + '</button>'; }).join('') +
+      '</div></div>' +
       '<div class="field"><label for="tripCur">Currency</label><select id="tripCur" class="cur-select" style="width:100%;">' +
-      CURRENCIES.filter(function (c) { return c.code !== 'SEK'; }).map(function (c) {
-        return '<option value="' + c.code + '"' + (c.code === cur ? ' selected' : '') + '>' + c.flag + ' ' + c.code + ' — ' + c.name + '</option>';
+      CURRENCIES.map(function (c) {
+        return '<option value="' + c.code + '"' + (c.code === cur ? ' selected' : '') + '>' + c.flag + ' ' + c.code + ' — ' + c.name + (c.code === 'SEK' ? ' (no conversion)' : '') + '</option>';
       }).join('') + '</select></div>' +
-      '<div class="field"><label>Dates</label><div class="amount-row"><input type="date" id="tripStart" value="' + (t.start || '') + '" aria-label="First day"><input type="date" id="tripEnd" value="' + (t.end || '') + '" aria-label="Last day"></div></div>' +
-      '<div class="field"><label for="tripBudget">Budget for the trip (kr, optional)</label><input type="text" inputmode="decimal" id="tripBudget" class="mono-input" placeholder="15000" autocomplete="off" value="' + (t.budget > 0 ? String(t.budget).replace('.', ',') : '') + '"></div>' +
+      '<div class="field"><label>Dates (optional)</label><div class="amount-row"><input type="date" id="tripStart" value="' + (t.start || '') + '" aria-label="First day"><input type="date" id="tripEnd" value="' + (t.end || '') + '" aria-label="Last day"></div></div>' +
+      '<div class="field"><label for="tripBudget">Budget (kr, optional)</label><input type="text" inputmode="decimal" id="tripBudget" class="mono-input" placeholder="15000" autocomplete="off" value="' + (t.budget > 0 ? String(t.budget).replace('.', ',') : '') + '"></div>' +
+      '<div id="tripFxBlock">' +
       '<div class="field"><label for="tripRate" id="tripRateLabel"></label>' +
       '<div class="amount-row"><input type="text" inputmode="decimal" id="tripRate" class="mono-input" placeholder="0,3055" autocomplete="off" value="' + (t.rate > 0 ? String(t.rate).replace('.', ',') : '') + '">' +
       '<button type="button" class="btn btn-secondary" id="tripUpdateRate" style="white-space:nowrap;">Update rate</button></div>' +
@@ -4210,17 +4233,19 @@
       '<div class="field"><label>Be ready without internet</label><div id="tripReady" class="ready-list"><p class="hint">Checking…</p></div>' +
       '<button type="button" class="btn btn-secondary" id="tripPrepare" style="width:100%;margin-top:8px;">Prepare for the trip</button>' +
       '<p class="hint" id="tripPrepInfo">Do this once on Wi-Fi. It saves the app, the screenshot reader (about 10 MB) and the rate on this phone.</p></div>' +
+      '<p class="hint" id="tripTzInfo"></p></div>' +
       (isEdit ? '<div class="field"><label>So far</label><p class="hint" id="tripSummary"></p></div>' : '') +
-      '<p class="hint" id="tripTzInfo"></p>' +
       '<p class="dup-warning" id="tripError" hidden></p>' +
-      '<div class="panel-actions"><button class="btn btn-secondary" id="tripCancel">Cancel</button><button class="btn btn-primary" id="tripSave">' + (isEdit ? 'Save' : 'Add trip') + '</button></div>' +
-      (isEdit ? '<button class="scan-link" id="tripDelete">Delete this trip</button>' : '');
+      '<div class="panel-actions"><button class="btn btn-secondary" id="tripCancel">Cancel</button><button class="btn btn-primary" id="tripSave">' + (isEdit ? 'Save' : 'Add') + '</button></div>' +
+      (isEdit ? '<button class="scan-link" id="tripCopy" style="justify-content:flex-start;padding-left:0;">Copy for next year</button>' +
+        '<button class="scan-link" id="tripDelete">Delete this one</button>' : '');
     showPanel();
 
     var rateEl = document.getElementById('tripRate');
     var working = { rate: t.rate, rateDate: t.rateDate, rateSource: t.rateSource, rateFetchedAt: t.rateFetchedAt };
 
     function curCode() { return document.getElementById('tripCur').value; }
+    function paintFxBlock() { document.getElementById('tripFxBlock').hidden = curCode() === 'SEK'; }
     function paintRateLabel() {
       document.getElementById('tripRateLabel').textContent = '1 ' + curCode() + ' is worth (kr)';
       var info = '';
@@ -4239,10 +4264,11 @@
       var spent = tripSpent(existing.id);
       var n = tripEntries(existing.id).length;
       var budget = existing.budget > 0 ? ' of ' + formatMoney(existing.budget) + ' (' + formatMoney(existing.budget - spent) + ' left)' : '';
-      var inCur = existing.rate > 0 ? ' ≈ ' + formatOrig(spent / existing.rate, existing.currency) : '';
+      var inCur = existing.currency !== 'SEK' && existing.rate > 0 ? ' ≈ ' + formatOrig(spent / existing.rate, existing.currency) : '';
       el.textContent = n + (n === 1 ? ' expense' : ' expenses') + ' · ' + formatMoney(spent) + budget + inCur;
     }
     async function paintReady() {
+      if (curCode() === 'SEK') return;
       var tmp = { rate: parseFloat((rateEl.value || '').replace(',', '.')) };
       var st = await offlineStatus(tmp);
       var row = function (ok, label) { return '<div class="ready-row ' + (ok ? 'ok' : 'todo') + '"><span>' + (ok ? '✔' : '○') + '</span>' + label + '</div>'; };
@@ -4250,13 +4276,21 @@
       if (!box) return;
       box.innerHTML = row(st.rate, 'Rate saved') + row(st.app, 'App works offline') + row(st.reader, 'Screenshot reader ready');
     }
-    paintRateLabel(); paintTz(); paintSummary(); paintReady();
+    paintFxBlock(); paintRateLabel(); paintTz(); paintSummary(); paintReady();
+    document.getElementById('tripIcons').addEventListener('click', function (ev) {
+      var b = ev.target.closest('.icon-opt');
+      if (!b) return;
+      pickedIcon = b.dataset.icon || '';
+      this.querySelectorAll('.icon-opt').forEach(function (x) { x.classList.toggle('active', x === b); });
+    });
     document.getElementById('tripCur').addEventListener('change', function () {
+      paintFxBlock();
+      if (curCode() === 'SEK') { working = { rate: null, rateDate: null, rateSource: null }; rateEl.value = ''; return; }
       // a different currency needs its own rate
       var r = rateFor(curCode(), null);
       working = { rate: r, rateDate: state.fx ? state.fx.date : null, rateSource: r ? 'auto' : null };
       rateEl.value = r ? String(r).replace('.', ',') : '';
-      paintRateLabel();
+      paintRateLabel(); paintReady();
     });
     rateEl.addEventListener('input', function () {
       var v = parseFloat(rateEl.value.replace(',', '.'));
@@ -4294,35 +4328,63 @@
       document.getElementById('tripDelete').addEventListener('click', function () {
         var n = tripEntries(existing.id).length;
         var err = document.getElementById('tripError');
-        if (n) { err.textContent = n + ' expense' + (n === 1 ? ' belongs' : 's belong') + ' to this trip. Delete or move them first.'; err.hidden = false; return; }
+        if (n) { err.textContent = n + ' expense' + (n === 1 ? ' belongs' : 's belong') + ' to this one. Delete or move them first.'; err.hidden = false; return; }
         state.trips = state.trips.filter(function (x) { return x.id !== existing.id; });
         saveTrips(); touchSetting('trips'); scheduleSync(); closePanel(); render();
+      });
+      // The same thing next year: name, symbol, currency and budget, with the dates a year later.
+      document.getElementById('tripCopy').addEventListener('click', function () {
+        var nextYear = function (k) {
+          if (!k) return null;
+          var d = new Date(k + 'T00:00:00');
+          d.setFullYear(d.getFullYear() + 1);
+          return dayKey(d);
+        };
+        var copy = {
+          id: newTripId(), createdAt: Date.now(),
+          name: existing.name.replace(/\b(20\d\d)\b/, function (y) { return String(parseInt(y, 10) + 1); }),
+          currency: existing.currency, icon: existing.icon || null,
+          start: nextYear(existing.start), end: nextYear(existing.end), budget: existing.budget || null,
+          rate: existing.currency === 'SEK' ? null : existing.rate || null,
+          rateDate: existing.currency === 'SEK' ? null : existing.rateDate || null,
+          rateSource: existing.currency === 'SEK' || !(existing.rate > 0) ? null : existing.rateSource || 'auto',
+          rateFetchedAt: null
+        };
+        state.trips.push(copy);
+        saveTrips(); touchSetting('trips'); scheduleSync();
+        render();
+        openTripPanel(copy.id);
       });
     }
     document.getElementById('tripSave').addEventListener('click', async function () {
       var err = document.getElementById('tripError');
       var name = document.getElementById('tripName').value.trim();
-      if (!name) { err.textContent = 'Give the trip a name.'; err.hidden = false; return; }
+      if (!name) { err.textContent = 'Give it a name.'; err.hidden = false; return; }
       var start = document.getElementById('tripStart').value, end = document.getElementById('tripEnd').value;
       if (start && end && end < start) { err.textContent = 'The last day is before the first day.'; err.hidden = false; return; }
       var bRaw = parseFloat(document.getElementById('tripBudget').value.replace(',', '.'));
-      var rec = existing || { id: 'trip' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), createdAt: Date.now() };
+      var rec = existing || { id: newTripId(), createdAt: Date.now() };
       var currencyChanged = existing && existing.currency !== curCode();
-      if (currencyChanged && tripEntries(existing.id).length) { err.textContent = 'This trip has expenses in ' + existing.currency + '. Keep its currency, or make a new trip.'; err.hidden = false; return; }
+      if (currencyChanged && tripEntries(existing.id).length) { err.textContent = 'It has expenses in ' + existing.currency + '. Keep its currency, or make a new one.'; err.hidden = false; return; }
       rec.name = name.slice(0, 80);
       rec.currency = curCode();
+      rec.icon = pickedIcon || null;
       rec.start = start || null; rec.end = end || null;
       rec.budget = bRaw > 0 ? Math.round(bRaw * 100) / 100 : null;
-      if (working.rate > 0) { rec.rate = working.rate; rec.rateDate = working.rateDate; rec.rateSource = working.rateSource; rec.rateFetchedAt = working.rateFetchedAt || rec.rateFetchedAt || Date.now(); }
-      else { rec.rate = null; rec.rateDate = null; rec.rateSource = null; }
+      if (rec.currency === 'SEK') {
+        rec.rate = null; rec.rateDate = null; rec.rateSource = null; rec.rateFetchedAt = null;
+      } else {
+        if (working.rate > 0) { rec.rate = working.rate; rec.rateDate = working.rateDate; rec.rateSource = working.rateSource; rec.rateFetchedAt = working.rateFetchedAt || rec.rateFetchedAt || Date.now(); }
+        else { rec.rate = null; rec.rateDate = null; rec.rateSource = null; }
+      }
       if (!existing) state.trips.push(rec);
-      // a new trip without a rate: try the table, then the network
-      if (!(rec.rate > 0)) {
+      // a new trip abroad without a rate: try the table, then the network
+      if (rec.currency !== 'SEK' && !(rec.rate > 0)) {
         var tr = rateFor(rec.currency, null);
         if (!(tr > 0) && navigator.onLine !== false) { await refreshRates(); tr = rateFor(rec.currency, null); }
         if (tr > 0) { rec.rate = tr; rec.rateDate = state.fx ? state.fx.date : todayKey(); rec.rateSource = 'auto'; rec.rateFetchedAt = Date.now(); }
       }
-      homeTz();
+      if (rec.currency !== 'SEK') homeTz();
       saveTrips(); touchSetting('trips'); scheduleSync();
       closePanel(); render();
     });
@@ -4393,7 +4455,7 @@
   function prepareRows(rows) {
     rows.forEach(function (row) {
       row.currency = row.currency || 'SEK';
-      var tr = tripActiveOn(row.date);
+      var tr = tripActiveOn(row.date, true);
       row.tripId = tr ? tr.id : null;
     });
   }
@@ -5490,8 +5552,8 @@
         '</div>' +
         '<div class="scan-row-date"><input type="date" class="scan-date" data-idx="' + i + '" value="' + row.date + '" aria-label="Date">' +
           '<select class="scan-cur" data-idx="' + i + '" aria-label="Currency">' + currencyOptionsHtml(row.currency, [row.currency]) + '</select>' +
-          (state.trips.length ? '<select class="scan-trip" data-idx="' + i + '" aria-label="Trip"><option value="">No trip</option>' +
-            state.trips.map(function (t) { return '<option value="' + t.id + '"' + (row.tripId === t.id ? ' selected' : '') + '>' + currencyInfo(t.currency).flag + ' ' + t.name.replace(/</g, '&lt;') + '</option>'; }).join('') + '</select>' : '') +
+          (state.trips.length ? '<select class="scan-trip" data-idx="' + i + '" aria-label="Trip or event"><option value="">No trip or event</option>' +
+            state.trips.map(function (t) { return '<option value="' + t.id + '"' + (row.tripId === t.id ? ' selected' : '') + '>' + tripIcon(t) + ' ' + t.name.replace(/</g, '&lt;') + '</option>'; }).join('') + '</select>' : '') +
           (row.dateFound === false ? '<span class="date-warn">Date not found, using today</span>' : '') + '</div>' +
         (row.currency !== 'SEK' ? '<div class="scan-row-fx">' + (rowRate(row) > 0
             ? '\u2248 ' + formatMoney(rowSek(row)) + ' \u00b7 1 ' + row.currency + ' = ' + formatRate(rowRate(row)) + ' kr'
