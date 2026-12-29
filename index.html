@@ -802,7 +802,7 @@
     if (pct >= 60) return 'sunglasses';
     return 'plain';
   }
-  var APP_VERSION = '3.25';
+  var APP_VERSION = '3.26';
   var state = {
     entries: [], allowance: null, categories: [], monthStartDay: 1, view: 'history',
     buckets: { trackingStart: null, funTarget: null, funNote: '', settlements: [], transfers: [] }, badges: [],
@@ -814,7 +814,7 @@
   var oneDrive = {
     clientId: null, refreshToken: null, remoteRef: null, lastSyncedAt: null, lastEtag: null, accountLabel: null,
     personalRef: null, personalLastSyncedAt: null, allowCreate: false,
-    signInExpired: false, autoSignIn: true, foldersInApps: false,
+    signInExpired: false, autoSignIn: true, foldersInApps: false, pendingRef: null, hadShared: false,
     accessToken: null, accessTokenExpiry: 0, syncing: false, lastError: null
   };
   var storageStatus = { ok: null, lastSaved: null };
@@ -1217,6 +1217,8 @@
         oneDrive.personalLastSyncedAt = od.personalLastSyncedAt || null;
         oneDrive.accountLabel = od.accountLabel || null;
         oneDrive.foldersInApps = od.foldersInApps === true;
+        oneDrive.pendingRef = (od.pendingRef && typeof od.pendingRef.driveId === 'string' && typeof od.pendingRef.folderId === 'string') ? od.pendingRef : null;
+        oneDrive.hadShared = od.hadShared === true;
       }
     } catch (e) {}
     try {
@@ -1336,6 +1338,8 @@
         signInExpired: oneDrive.signInExpired,
         autoSignIn: oneDrive.autoSignIn,
         foldersInApps: oneDrive.foldersInApps === true,
+        pendingRef: oneDrive.pendingRef,
+        hadShared: oneDrive.hadShared === true,
         personalLastSyncedAt: oneDrive.personalLastSyncedAt,
         accountLabel: oneDrive.accountLabel
       }));
@@ -1614,8 +1618,35 @@
     return results;
   }
 
+  // The setup QR/link carries the shared folder's ids. They are not a login: the
+  // folder only opens for accounts that have been invited to it.
+  async function resolveFromPointer(token, pointer) {
+    var path = '/drives/' + encodeURIComponent(pointer.driveId) + '/items/' + encodeURIComponent(pointer.folderId);
+    var res = await graphFetch(path, token);
+    if (res.status === 401 || res.status === 403 || res.status === 404) throw new Error('folder_no_access');
+    if (!res.ok) throw new Error('resolve_failed');
+    var item = await res.json();
+    if (!item.folder) throw new Error('folder_no_access');
+    var mode = 'shared', ownerLabel = '';
+    var me = await graphFetch('/me/drive', token);
+    if (me.ok) { var md = await me.json(); if (md && md.id && md.id === pointer.driveId) mode = 'own'; }
+    if (mode === 'shared') {
+      var who = item.createdBy && item.createdBy.user;
+      ownerLabel = who ? String(who.displayName || who.email || '').slice(0, 80) : '';
+    }
+    var ref = { driveId: pointer.driveId, folderId: pointer.folderId, mode: mode };
+    if (ownerLabel) ref.ownerLabel = ownerLabel;
+    return ref;
+  }
+
   async function resolveLedgerLocation(token) {
     if (oneDrive.remoteRef) return oneDrive.remoteRef;
+    if (oneDrive.pendingRef) {
+      var viaPointer = await resolveFromPointer(token, oneDrive.pendingRef);
+      oneDrive.pendingRef = null;
+      saveOneDriveConfig();
+      return viaPointer;
+    }
     var sharedRes = await graphFetch('/me/drive/sharedWithMe', token);
     if (sharedRes.ok) {
       var sharedJson = await sharedRes.json();
@@ -1913,7 +1944,10 @@
 
   function friendlyOneDriveError(code) {
     switch (code) {
-      case 'no_ledger_found': return 'No shared Ledger found yet. If someone is sharing one with you, ask them to send the invite and accept it, then tap Sync now.';
+      case 'no_ledger_found': return oneDrive.hadShared || oneDrive.pendingRef
+        ? 'Your shared Ledger can\u2019t be found. Ask the person who shares it for their setup QR code (Settings \u2192 Show setup QR) and scan it here.'
+        : 'No Ledger found yet. If someone shares one with you, ask them for their setup QR code and scan it here. If you are the owner and this is your first time, you can create one.';
+      case 'folder_no_access': return 'Couldn\u2019t open the shared Ledger. Open the invitation email from the owner and accept it, check that you signed in with the invited Microsoft account, then tap Sync now.';
       case 'state_mismatch': return 'The sign-in could not be completed on this device. Tap Connect to try again.';
       case 'access_denied': return 'The sign-in was cancelled.';
       case 'network': return 'Could not reach Microsoft. Check your connection and try again.';
@@ -1980,8 +2014,10 @@
         if (!result.conflict) { if (profile === 'shared') oneDrive.lastEtag = result.etag; break; }
       }
       if (!aborted) {
-        if (profile === 'shared') oneDrive.lastSyncedAt = Date.now();
-        else oneDrive.personalLastSyncedAt = Date.now();
+        if (profile === 'shared') {
+          oneDrive.lastSyncedAt = Date.now();
+          if (oneDrive.remoteRef && oneDrive.remoteRef.mode === 'shared') oneDrive.hadShared = true;
+        } else oneDrive.personalLastSyncedAt = Date.now();
         oneDrive.lastError = null;
         oneDrive.allowCreate = false;
         saveOneDriveConfig();
@@ -4577,10 +4613,7 @@
         '<button type="button" class="scan-link" id="oneDriveChangeClientId" style="justify-content:flex-start;padding-left:0;">Change Client ID</button>';
     } else {
       html += '<div id="oneDriveStatus" class="hint">' + oneDriveStatusText() + '</div>' +
-        (oneDrive.lastError === 'no_ledger_found'
-          ? '<p class="hint">If you are the owner and this is your first time, you can create the shared Ledger here.</p>' +
-            '<button type="button" class="btn btn-secondary" id="oneDriveCreateLedger" style="width:100%;margin-top:8px;">Create a new Ledger here</button>'
-          : '') +
+        (oneDrive.lastError === 'no_ledger_found' && isShared ? createLedgerMarkup() : '') +
         '<div class="panel-actions" style="margin-top:8px;">' +
         '<button type="button" class="btn btn-secondary" id="oneDriveSyncNow">Sync now</button>' +
         '<button type="button" class="btn btn-secondary" id="oneDriveDisconnect">Disconnect</button>' +
@@ -4834,7 +4867,21 @@
   }
 
   function setupLink() {
-    return window.location.origin + window.location.pathname + '#setup=' + encodeURIComponent(oneDrive.clientId);
+    var link = window.location.origin + window.location.pathname + '#setup=' + encodeURIComponent(oneDrive.clientId);
+    var ref = oneDrive.remoteRef;
+    if (ref && ref.driveId && ref.folderId) link += '&folder=' + encodeURIComponent(ref.driveId + '|' + ref.folderId);
+    return link;
+  }
+  // The shared folder's ids from a setup code or link, or null.
+  function folderFromText(text) {
+    var m = String(text || '').match(/[#&?]folder=([^&\s]+)/);
+    if (!m) return null;
+    var raw;
+    try { raw = decodeURIComponent(m[1]); } catch (e) { return null; }
+    var parts = raw.split('|');
+    var ok = /^[A-Za-z0-9!_.\-]{3,120}$/;
+    if (parts.length !== 2 || !ok.test(parts[0]) || !ok.test(parts[1])) return null;
+    return { driveId: parts[0], folderId: parts[1] };
   }
 
   function showClientIdError() {
@@ -4844,25 +4891,42 @@
     el.hidden = false;
   }
 
-  function applySetupClientId(id, source) {
+  function applySetupClientId(id, source, folder) {
+    var what = source === 'scan' ? 'QR code' : 'link';
+    var syncAfter = false;
     if (oneDrive.refreshToken) {
-      setupNotice = 'This device is already connected to OneDrive. Tap Disconnect first if you want to use a different Client ID.';
+      if (oneDrive.clientId && oneDrive.clientId !== id) {
+        setupNotice = 'This device is already connected to OneDrive with a different Client ID. Tap Disconnect first if you want to use this one.';
+      } else if (folder && !oneDrive.remoteRef) {
+        // already signed in, but the shared Ledger was never found: the code points to it
+        oneDrive.pendingRef = folder;
+        oneDrive.lastError = null;
+        saveOneDriveConfig();
+        setupNotice = 'Found the shared Ledger in the setup ' + what + '. Syncing\u2026';
+        syncAfter = true;
+      } else {
+        setupNotice = 'This device is already connected to OneDrive. Tap Disconnect first if you want to use a different Client ID.';
+      }
     } else {
       oneDrive.clientId = id;
+      if (folder) oneDrive.pendingRef = folder;
       saveOneDriveConfig();
-      setupNotice = 'Client ID filled in from the setup ' + (source === 'scan' ? 'QR code' : 'link') + '. Tap Connect Microsoft account and sign in with your own Microsoft account.';
+      setupNotice = 'Filled in from the setup ' + what + (folder ? ', including the shared Ledger' : '') + '. Tap Connect Microsoft account and sign in with your own Microsoft account.';
     }
     openSettingsPanel();
+    if (syncAfter) syncOneDrive();
   }
 
   function applySetupFromHash() {
-    var m = String(window.location.hash || '').match(/[#&]setup=([^&]*)/);
+    var hashText = String(window.location.hash || '');
+    var m = hashText.match(/[#&]setup=([^&]*)/);
     if (!m) return;
     try { history.replaceState(null, '', window.location.pathname + window.location.search); } catch (e) {}
     var id = null;
     try { id = clientIdFromText(decodeURIComponent(m[1])); } catch (e) {}
     if (!id) return;
-    setTimeout(function () { applySetupClientId(id, 'link'); }, 350);
+    var folder = folderFromText(hashText);
+    setTimeout(function () { applySetupClientId(id, 'link', folder); }, 350);
   }
 
   function stopSetupScanner() {
@@ -4932,7 +4996,7 @@
       var code = window.jsQR(img.data, img.width, img.height, { inversionAttempts: 'attemptBoth' });
       if (!code || !code.data) return;
       var id = clientIdFromText(code.data);
-      if (id) { stopSetupScanner(); applySetupClientId(id, 'scan'); }
+      if (id) { stopSetupScanner(); applySetupClientId(id, 'scan', folderFromText(code.data)); }
       else hint('That QR code isn’t a Ledger setup code.', true);
     }, 200);
   }
@@ -4944,7 +5008,7 @@
     var svg = '';
     try { svg = qrSvg(link); } catch (e) {}
     panel.innerHTML = '<h2>Set up another device</h2>' +
-      '<p class="scan-intro">On the other phone, open Ledger, go to Settings → OneDrive and tap Scan setup QR. The code only contains the Client ID, never a login, so each person signs in with their own Microsoft account. You can also send the link in a chat.</p>' +
+      '<p class="scan-intro">On the other phone, open Ledger, go to Settings → OneDrive and tap Scan setup QR. The code holds the Client ID and which OneDrive folder to use, never a login. The folder only opens for people you have invited, and each person signs in with their own Microsoft account. You can also send the link in a private chat.</p>' +
       (canInvite
         ? '<div class="field"><label for="setupInviteEmail">Invite to the shared Ledger (optional)</label>' +
           '<input type="email" id="setupInviteEmail" placeholder="their Microsoft account email" autocomplete="off">' +
@@ -4989,6 +5053,29 @@
         }
       });
     }
+  }
+
+  // Creating a new shared Ledger is only for the owner's very first time. On a
+  // device that has used someone else's Ledger, or that has a setup code waiting,
+  // it would split the family into two separate lists, so it is not offered.
+  function mayCreateLedger() { return !oneDrive.hadShared && !oneDrive.pendingRef; }
+
+  function createLedgerMarkup() {
+    if (!mayCreateLedger()) {
+      return '<p class="hint" style="color:var(--over);">Your shared Ledger can\u2019t be found. Ask the person who shares it for their setup QR code (Settings \u2192 Show setup QR) and scan it here. Don\u2019t create a new one: you would end up with a separate list.</p>' +
+        '<button type="button" class="btn btn-secondary" id="oneDriveScanSetup" style="width:100%;margin-top:8px;">Scan setup QR</button>';
+    }
+    return '<button type="button" class="btn btn-secondary" id="oneDriveScanSetup" style="width:100%;margin-top:8px;">Scan setup QR</button>' +
+      '<p class="hint" style="margin-top:12px;color:var(--over);">If someone shares a Ledger with you, do not create a new one. You would end up with a separate list. Only the owner, the first time, should do this.</p>' +
+      '<button type="button" class="btn btn-secondary" id="oneDriveCreateLedger" style="width:100%;margin-top:8px;">I\u2019m the owner \u2014 create a new Ledger</button>';
+  }
+  // Two taps: the first only changes the button.
+  function armCreateButton(btn, onConfirm) {
+    var armed = false;
+    btn.addEventListener('click', function () {
+      if (!armed) { armed = true; btn.textContent = 'Tap again to create a new, empty Ledger'; return; }
+      onConfirm();
+    });
   }
 
   function bindOneDriveSettings() {
@@ -5051,7 +5138,7 @@
       });
     }
     var createLedgerBtn = document.getElementById('oneDriveCreateLedger');
-    if (createLedgerBtn) createLedgerBtn.addEventListener('click', function () { oneDrive.allowCreate = true; syncOneDrive(); });
+    if (createLedgerBtn) armCreateButton(createLedgerBtn, function () { if (mayCreateLedger()) { oneDrive.allowCreate = true; syncOneDrive(); } });
     var syncBtn = document.getElementById('oneDriveSyncNow');
     if (syncBtn) syncBtn.addEventListener('click', function () { syncOneDrive(); });
     var disconnectBtn = document.getElementById('oneDriveDisconnect');
@@ -5062,6 +5149,7 @@
         oneDrive.signInExpired = false;
         oneDrive.remoteRef = null;
         oneDrive.personalRef = null;
+        oneDrive.pendingRef = null;
         oneDrive.accountLabel = null;
         oneDrive.foldersInApps = false;
         oneDrive.lastSyncedAt = null;
@@ -6034,10 +6122,13 @@
         ' From now on it syncs automatically.</p>' +
         '<div class="panel-actions"><button class="btn btn-primary" id="firstSyncContinue" style="width:100%;">Continue</button></div>';
     } else if (mode === 'noledger') {
-      html = '<h2>No shared Ledger yet</h2><p class="scan-intro">You are signed in, but no Ledger has been shared with this Microsoft account yet. Ask the owner to send the invite, accept the email you get, then tap Try again.</p>' +
-        '<p class="hint">If you are the owner and this is your first time, you can create the shared Ledger in your own OneDrive instead.</p>' +
-        '<div class="panel-actions"><button class="btn btn-secondary" id="firstSyncCreate">Create a new Ledger here</button>' +
+      html = '<h2>No shared Ledger yet</h2><p class="scan-intro">You are signed in, but this app can\u2019t find a Ledger yet. If someone shares one with you, ask them for their setup QR code (Settings \u2192 Show setup QR) and scan it, after accepting their invitation email.</p>' +
+        (mayCreateLedger()
+          ? '<p class="hint" style="color:var(--over);">If someone shares a Ledger with you, do not create a new one. You would end up with a separate list. Only the owner, the first time, should do this.</p>'
+          : '<p class="hint" style="color:var(--over);">This phone has used a shared Ledger before, so creating a new one is not offered. You would end up with a separate list.</p>') +
+        '<div class="panel-actions"><button class="btn btn-secondary" id="firstSyncScan">Scan setup QR</button>' +
         '<button class="btn btn-primary" id="firstSyncRetry">Try again</button></div>' +
+        (mayCreateLedger() ? '<button type="button" class="scan-link" id="firstSyncCreate" style="justify-content:flex-start;padding-left:0;">I\u2019m the owner \u2014 create a new Ledger</button>' : '') +
         '<button type="button" class="scan-link" id="firstSyncClose" style="justify-content:flex-start;padding-left:0;">Close</button>';
     } else {
       html = '<h2>Couldn’t finish</h2><p class="scan-error">' + friendlyOneDriveError(code || 'sync_failed').replace(/</g, '&lt;') + '</p>' +
@@ -6051,7 +6142,9 @@
     on('firstSyncClose', function () { closePanel(); runStartupPrompts(); });
     on('firstSyncSettings', function () { openSettingsPanel(); });
     on('firstSyncRetry', function () { retryFirstSync(false); });
-    on('firstSyncCreate', function () { retryFirstSync(true); });
+    on('firstSyncScan', function () { openSetupScanPanel(); });
+    var createBtn = document.getElementById('firstSyncCreate');
+    if (createBtn) armCreateButton(createBtn, function () { if (mayCreateLedger()) retryFirstSync(true); });
   }
 
   async function retryFirstSync(allowCreate) {
