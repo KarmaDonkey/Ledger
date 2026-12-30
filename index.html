@@ -516,6 +516,8 @@
   .cat-breakdown { margin-top: 6px; }
   .cat-row { padding: 12px 0; border-bottom: 1px solid var(--hairline); cursor: pointer; }
   .cat-row:last-child { border-bottom: none; }
+  .trip-sum-row { padding: 12px 0; border-bottom: 1px solid var(--hairline); cursor: pointer; }
+  .trip-sum-row:last-child { border-bottom: none; }
   .cat-row-top { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 6px; gap: 10px; }
   .cat-name { font-size: 15px; }
   .cat-amt { font-family: 'IBM Plex Mono', monospace; font-size: 14px; font-weight: 500; white-space: nowrap; }
@@ -802,7 +804,7 @@
     if (pct >= 60) return 'sunglasses';
     return 'plain';
   }
-  var APP_VERSION = '3.26';
+  var APP_VERSION = '3.27';
   var state = {
     entries: [], allowance: null, categories: [], monthStartDay: 1, view: 'history',
     buckets: { trackingStart: null, funTarget: null, funNote: '', settlements: [], transfers: [] }, badges: [],
@@ -818,7 +820,7 @@
     accessToken: null, accessTokenExpiry: 0, syncing: false, lastError: null
   };
   var storageStatus = { ok: null, lastSaved: null };
-  var analysisState = { periodType: 'month', anchor: new Date(), mode: 'total', drillCategory: null, catSort: 'size', compare: loadCompareLevel() };
+  var analysisState = { periodType: 'month', anchor: new Date(), mode: 'total', drillCategory: null, drillTrip: null, catSort: 'size', compare: loadCompareLevel() };
 
   function storageSelfTest() {
     try {
@@ -3377,6 +3379,109 @@
     return html;
   }
 
+  // ---- Trips & events in Analysis: kept out of the month figures, shown on their own ----
+  function periodTripEntries(period) {
+    var sk = dayKey(period.start), ek = dayKey(period.end);
+    return state.entries.filter(function (e) { return e.bucket === 'trip' && e.date >= sk && e.date <= ek; });
+  }
+
+  // One row per trip or event with spending in the period shown.
+  function tripSectionHtml(period) {
+    var sums = {}, counts = {};
+    periodTripEntries(period).forEach(function (e) {
+      var id = e.tripId || '';
+      sums[id] = (sums[id] || 0) + e.amount;
+      counts[id] = (counts[id] || 0) + 1;
+    });
+    var ids = Object.keys(sums).sort(function (a, b) { return sums[b] - sums[a]; });
+    if (!ids.length) return '';
+    var basis = ids.reduce(function (s2, id) { return s2 + Math.abs(sums[id]); }, 0) || 1;
+    var html = '<p class="section-title">Trips &amp; events</p><div class="cat-breakdown">';
+    ids.forEach(function (id) {
+      var t = id ? tripById(id) : null;
+      var pct = Math.round(Math.abs(sums[id]) / basis * 100);
+      var label = t ? tripIcon(t) + ' ' + t.name.replace(/</g, '&lt;') : 'Trip (removed)';
+      html += '<div class="trip-sum-row"' + (t ? ' data-trip="' + t.id + '"' : '') + '>' +
+        '<div class="cat-row-top"><span class="cat-name">' + label + '<span class="cat-share">' + counts[id] + (counts[id] === 1 ? ' purchase' : ' purchases') + '</span></span><span class="cat-amt">' + formatMoney(sums[id]) + '</span></div>' +
+        '<div class="cat-bar"><div class="cat-bar-fill" style="width:' + pct + '%"></div></div></div>';
+    });
+    return html + '</div><p class="hint" style="margin-top:4px;">These are not part of the figures above.</p>';
+  }
+
+  // The whole trip or event: total against budget, per category, over time, every purchase.
+  function tripAnalysisHtml(trip, type, period) {
+    var all = tripEntries(trip.id);
+    var spent = all.reduce(function (s2, e) { return s2 + e.amount; }, 0);
+    var inPeriod = periodTripEntries(period).filter(function (e) { return e.tripId === trip.id; })
+      .reduce(function (s2, e) { return s2 + e.amount; }, 0);
+    var purchases = all.filter(function (e) { return e.amount > 0; });
+    var today = todayKey();
+    var html = '<button type="button" class="scan-link" id="backToBreakdown" style="justify-content:flex-start;padding-left:0;">\u2039 Back</button>';
+    html += '<h2 style="font-size:16px;margin:6px 0 4px;">' + tripIcon(trip) + ' ' + trip.name.replace(/</g, '&lt;') + '</h2>';
+    var dates = (trip.start ? trip.start : '') + (trip.end ? ' \u2192 ' + trip.end : '');
+    if (dates) html += '<p class="hint" style="margin:0 0 8px;">' + dates + '</p>';
+    if (trip.currency !== 'SEK' && trip.rate > 0) {
+      var inCur = all.reduce(function (s2, e) { return s2 + (e.currency === trip.currency && e.origAmount !== undefined ? e.origAmount : e.amount / trip.rate); }, 0);
+      html += '<p class="hint" style="margin:0 0 8px;">\u2248 ' + formatOrig(inCur, trip.currency) + ' in total</p>';
+    }
+    // average per day over the days of the trip that have passed
+    var avg = '\u2013';
+    if (trip.start && today >= trip.start) {
+      var lastDay = trip.end && trip.end < today ? trip.end : today;
+      avg = formatMoney(spent / Math.max(1, dayDiff(trip.start, lastDay) + 1));
+    }
+    var left = trip.budget > 0 ? trip.budget - spent : null;
+    var tiles = [
+      ['Total', formatMoney(spent)],
+      [type === 'year' ? 'This year' : type === 'day' ? 'This day' : 'This period', formatMoney(inPeriod)],
+      ['Budget', trip.budget > 0 ? formatMoney(trip.budget) : '\u2013'],
+      [left !== null && left < 0 ? 'Over' : 'Left', left !== null ? formatMoney(Math.abs(left)) : '\u2013'],
+      ['Avg / day', avg],
+      ['Purchases', String(purchases.length)]
+    ];
+    html += '<div class="stat-grid">' + tiles.map(function (t2) {
+      return '<div class="stat"><div class="stat-label">' + t2[0] + '</div><div class="stat-value">' + t2[1] + '</div></div>';
+    }).join('') + '</div>';
+    if (!all.length) return html + '<p class="hint">Nothing logged here yet.</p>';
+
+    // spending over time, across the whole trip
+    var first = all.reduce(function (m, e) { return e.date < m ? e.date : m; }, all[0].date);
+    var last = all.reduce(function (m, e) { return e.date > m ? e.date : m; }, all[0].date);
+    var from = trip.start && trip.start < first ? trip.start : first;
+    var to = last;
+    if (trip.end && trip.end > to && trip.end <= today) to = trip.end;
+    else if (today > to && (!trip.end || today <= trip.end) && trip.start && trip.start <= today) to = today;
+    var chartPeriod = { start: new Date(from + 'T00:00:00'), end: new Date(to + 'T00:00:00') };
+    html += categoryChartHtml(chartPeriod, dayDiff(from, to) + 1, all, null);
+
+    // per category
+    var cats = categoryBreakdown(all);
+    var catBasis = cats.reduce(function (s2, b) { return s2 + Math.abs(b.total); }, 0) || 1;
+    html += '<p class="section-title">By category</p>';
+    cats.forEach(function (b) {
+      html += '<div class="period-row"><div class="cat-row-top" style="margin-bottom:4px;"><span class="cat-name" style="font-size:13px;">' + b.category.replace(/</g, '&lt;') +
+        '<span class="cat-share">' + Math.round(Math.abs(b.total) / catBasis * 100) + '%</span></span><span class="cat-amt">' + formatMoney(b.total) + '</span></div>' +
+        '<div class="cat-bar"><div class="cat-bar-fill" style="width:' + Math.round(Math.abs(b.total) / catBasis * 100) + '%"></div></div></div>';
+    });
+
+    // every purchase
+    var sort = analysisState.catSort;
+    var sorted = all.slice().sort(sort === 'date' ? function (a, b) { return b.ts - a.ts; } : function (a, b) { return b.amount - a.amount; });
+    html += '<p class="section-title">Purchases</p>' +
+      '<div class="type-toggle" id="catSortToggle" style="margin-bottom:8px;">' +
+      '<button type="button" class="type-btn' + (sort !== 'date' ? ' active' : '') + '" data-sort="size">Biggest first</button>' +
+      '<button type="button" class="type-btn' + (sort === 'date' ? ' active' : '') + '" data-sort="date">Latest first</button></div>';
+    sorted.forEach(function (e) {
+      html += '<div class="entry-row" data-id="' + e.id + '">' +
+        '<span class="entry-desc">' + (e.description || '(no description)').replace(/</g, '&lt;') +
+        '<span class="entry-author-tag">' + new Date(e.date + 'T00:00:00').toLocaleDateString(undefined, { day: 'numeric', month: 'short' }) + '</span>' +
+        (e.currency && e.origAmount ? '<span class="entry-author-tag">' + currencyInfo(e.currency).flag + ' ' + formatOrig(e.origAmount, e.currency) + '</span>' : '') +
+        (e.category ? '<span class="entry-author-tag">' + e.category.replace(/</g, '&lt;') + '</span>' : '') + '</span>' +
+        '<span class="entry-amount mono' + (e.amount < 0 ? ' refund' : '') + '">' + formatMoney(e.amount) + '</span></div>';
+    });
+    return html;
+  }
+
   function renderAnalysis() {
     var view = document.getElementById('analysisView');
     var type = analysisState.periodType;
@@ -3451,7 +3556,7 @@
         '</div>';
     }
 
-    if (type !== 'day' && !analysisState.drillCategory && !untracked) {
+    if (type !== 'day' && !analysisState.drillCategory && !analysisState.drillTrip && !untracked) {
       var chartStart = (type === 'month') ? carryInForPeriod(period) - transferNet(period) : 0;
       var chartOpts = null;
       if (type === 'year') {
@@ -3472,13 +3577,17 @@
       html += budgetTrendChartHtml(calcPeriod, days, budgetItems, chartStart, chartOpts);
     }
 
-    if (analysisState.drillCategory) {
+    if (analysisState.drillTrip && tripById(analysisState.drillTrip)) {
+      html += tripAnalysisHtml(tripById(analysisState.drillTrip), type, period);
+    } else if (analysisState.drillCategory) {
       var drillBasis = categoryBreakdown(items).reduce(function (s2, b) { return s2 + Math.abs(b.total); }, 0) || 1;
       html += categoryDetailHtml(analysisState.drillCategory, type, period, calcPeriod, days, elapsedDays, items, drillBasis);
     } else {
+      analysisState.drillTrip = null;
       var breakdown = categoryBreakdown(items);
+      var tripSection = tripSectionHtml(period);
       if (breakdown.length === 0) {
-        html += '<p class="hint" style="margin-top:20px;">Nothing logged in this period.</p>';
+        if (!tripSection) html += '<p class="hint" style="margin-top:20px;">Nothing logged in this period.</p>';
       } else {
         var basis = breakdown.reduce(function (s, b) { return s + Math.abs(b.total); }, 0) || 1;
         html += '<div class="cat-breakdown">';
@@ -3496,6 +3605,7 @@
         });
         html += '</div>';
       }
+      html += tripSection;
     }
 
     view.innerHTML = html;
@@ -3506,7 +3616,7 @@
     document.querySelectorAll('#periodTypeToggle .type-btn').forEach(function (btn) {
       btn.addEventListener('click', function () {
         analysisState.periodType = btn.dataset.type;
-        analysisState.drillCategory = null;
+        analysisState.drillCategory = null; analysisState.drillTrip = null;
         renderAnalysis();
       });
     });
@@ -3522,13 +3632,13 @@
     document.getElementById('periodPrev').addEventListener('click', function () {
       var period = getPeriod(analysisState.periodType, analysisState.anchor, state.monthStartDay);
       analysisState.anchor = shiftPeriod(period, analysisState.periodType, state.monthStartDay, -1);
-      analysisState.drillCategory = null;
+      analysisState.drillCategory = null; analysisState.drillTrip = null;
       renderAnalysis();
     });
     document.getElementById('periodNext').addEventListener('click', function () {
       var period = getPeriod(analysisState.periodType, analysisState.anchor, state.monthStartDay);
       analysisState.anchor = shiftPeriod(period, analysisState.periodType, state.monthStartDay, 1);
-      analysisState.drillCategory = null;
+      analysisState.drillCategory = null; analysisState.drillTrip = null;
       renderAnalysis();
     });
     var moveToFun = document.getElementById('moveToFunBtn');
@@ -3553,9 +3663,12 @@
       });
     }
     var back = document.getElementById('backToBreakdown');
-    if (back) back.addEventListener('click', function () { analysisState.drillCategory = null; renderAnalysis(); });
-    document.querySelectorAll('.cat-row').forEach(function (row) {
+    if (back) back.addEventListener('click', function () { analysisState.drillCategory = null; analysisState.drillTrip = null; renderAnalysis(); });
+    document.querySelectorAll('.cat-row[data-cat]').forEach(function (row) {
       row.addEventListener('click', function () { analysisState.drillCategory = row.dataset.cat; renderAnalysis(); });
+    });
+    document.querySelectorAll('.trip-sum-row[data-trip]').forEach(function (row) {
+      row.addEventListener('click', function () { analysisState.drillTrip = row.dataset.trip; renderAnalysis(); });
     });
     document.querySelectorAll('#analysisView .entry-row').forEach(function (row) {
       row.addEventListener('click', function () {
