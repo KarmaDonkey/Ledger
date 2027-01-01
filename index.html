@@ -570,6 +570,11 @@
   .remember-note button { font: inherit; font-size: 12.5px; margin-left: 8px; padding: 2px 9px; border-radius: 8px; border: 1px solid var(--hairline); background: var(--surface); color: var(--ink); cursor: pointer; }
   .remember-note .remember-yes { background: var(--accent); color: #fff; border-color: var(--accent); }
   .rule-text { flex: 1; min-width: 0; }
+  .borrowed-bar { position: sticky; top: 0; z-index: 20; display: flex; gap: 10px; align-items: center; justify-content: space-between; flex-wrap: wrap; padding: 10px 14px; margin: 0 0 6px; background: #2A2620; color: #F7F3EA; font-size: 13px; }
+  .borrowed-bar[hidden] { display: none; }
+  .borrowed-bar button { font: inherit; font-size: 13px; padding: 6px 12px; border-radius: 10px; border: 1px solid #F7F3EA; background: transparent; color: #F7F3EA; cursor: pointer; }
+  .idle-warn { position: fixed; left: 12px; right: 12px; top: 12px; z-index: 60; display: flex; gap: 10px; align-items: center; justify-content: space-between; padding: 12px 14px; border-radius: 12px; background: #8E241B; color: #fff; font-size: 14px; box-shadow: 0 6px 24px rgba(0,0,0,0.3); }
+  .idle-warn button { font: inherit; padding: 6px 12px; border-radius: 10px; border: 1px solid #fff; background: transparent; color: #fff; cursor: pointer; white-space: nowrap; }
   .amount-row { display: flex; gap: 8px; align-items: stretch; }
   .amount-row input { flex: 1; min-width: 0; }
   .cur-select, .scan-cur, .scan-trip { background: var(--surface-2); border: 1px solid var(--hairline); border-radius: 8px; padding: 6px 8px; font-size: 13px; color: var(--ink); font-family: inherit; }
@@ -677,6 +682,7 @@
 <body>
 <div class="page">
   <div class="xmas-lights" id="xmasLights" aria-hidden="true"></div>
+  <div class="borrowed-bar" id="borrowedBar" hidden></div>
 
   <header>
     <div>
@@ -741,6 +747,38 @@
 
 <script>
 (function () {
+  // "Not my computer": on a borrowed computer nothing is kept in the browser.
+  // The whole app then reads and writes sessionStorage (emptied when the tab
+  // closes) instead of localStorage. Switched on by a link ending in #borrowed
+  // and kept for the life of the tab.
+  var BORROWED_KEY = 'ledger.borrowed';
+  var SIGNED_OUT_KEY = 'ledger.signedout';
+  var borrowedMode = false;
+  var appStore = window.localStorage;
+  try {
+    if (/[#&]borrowed(?:&|=|$)/.test(window.location.hash)) window.sessionStorage.setItem(BORROWED_KEY, '1');
+    borrowedMode = window.sessionStorage.getItem(BORROWED_KEY) === '1';
+    if (borrowedMode) appStore = window.sessionStorage;
+  } catch (e) {}
+  // Back from Microsoft's sign-out: show a closing message and nothing else.
+  try {
+    if (window.sessionStorage.getItem(SIGNED_OUT_KEY) === '1') { showSignedOut(); return; }
+  } catch (e) {}
+  function showSignedOut() {
+    var page = document.querySelector('.page');
+    if (page) page.hidden = true;
+    var box = document.createElement('div');
+    box.style.cssText = 'max-width:420px;margin:18vh auto 0;padding:0 24px;font-family:IBM Plex Sans,-apple-system,sans-serif;color:#2A2620;';
+    box.innerHTML = '<h2 style="font-family:Source Serif 4,Georgia,serif;">Signed out</h2>' +
+      '<p>Nothing from Ledger is left on this computer, and your Microsoft account is signed out. You can close this window.</p>' +
+      '<button id="signedOutAgain" style="font:inherit;padding:10px 16px;border-radius:10px;border:1px solid #bbb;background:#fff;cursor:pointer;">Open Ledger again</button>';
+    document.body.appendChild(box);
+    document.getElementById('signedOutAgain').addEventListener('click', function () {
+      try { window.sessionStorage.removeItem(SIGNED_OUT_KEY); } catch (e) {}
+      window.location.reload();
+    });
+  }
+
   // Profiles: two fully independent copies of the app's data (own budget,
   // entries, streak, buckets, badges, categories), switched via a pill in
   // the header. Only the "shared" profile ever syncs to OneDrive.
@@ -772,7 +810,7 @@
   // flat (non-namespaced) keys. That data becomes the "shared" profile.
   function migrateToProfiles() {
     try {
-      if (localStorage.getItem(PROFILE_MIGRATION_KEY)) return;
+      if (appStore.getItem(PROFILE_MIGRATION_KEY)) return;
       var pairs = [
         ['ledger.entries.v1', 'ledger.shared.entries.v1'],
         ['ledger.allowance.v1', 'ledger.shared.allowance.v1'],
@@ -785,12 +823,12 @@
         ['ledger.categoriesMigrationV2.v1', 'ledger.shared.categoriesMigrationV2.v1']
       ];
       pairs.forEach(function (pair) {
-        var oldVal = localStorage.getItem(pair[0]);
-        if (oldVal !== null && localStorage.getItem(pair[1]) === null) {
-          localStorage.setItem(pair[1], oldVal);
+        var oldVal = appStore.getItem(pair[0]);
+        if (oldVal !== null && appStore.getItem(pair[1]) === null) {
+          appStore.setItem(pair[1], oldVal);
         }
       });
-      localStorage.setItem(PROFILE_MIGRATION_KEY, '1');
+      appStore.setItem(PROFILE_MIGRATION_KEY, '1');
     } catch (e) {}
   }
   var NEW_CATEGORIES_V2 = ['Take-away', 'Fika', 'Kläder'];
@@ -804,7 +842,7 @@
     if (pct >= 60) return 'sunglasses';
     return 'plain';
   }
-  var APP_VERSION = '3.27';
+  var APP_VERSION = '3.28';
   var state = {
     entries: [], allowance: null, categories: [], monthStartDay: 1, view: 'history',
     buckets: { trackingStart: null, funTarget: null, funNote: '', settlements: [], transfers: [] }, badges: [],
@@ -825,9 +863,9 @@
   function storageSelfTest() {
     try {
       var testKey = 'ledger.selftest.v1';
-      localStorage.setItem(testKey, 'x');
-      var ok = localStorage.getItem(testKey) === 'x';
-      localStorage.removeItem(testKey);
+      appStore.setItem(testKey, 'x');
+      var ok = appStore.getItem(testKey) === 'x';
+      appStore.removeItem(testKey);
       return ok;
     } catch (e) { return false; }
   }
@@ -926,21 +964,21 @@
 
   function loadFx() {
     try {
-      var r = JSON.parse(localStorage.getItem(FX_KEY));
+      var r = JSON.parse(appStore.getItem(FX_KEY));
       if (r && r.rates && typeof r.rates === 'object') state.fx = r;
     } catch (e) {}
   }
-  function saveFx() { try { localStorage.setItem(FX_KEY, JSON.stringify(state.fx)); } catch (e) {} }
+  function saveFx() { try { appStore.setItem(FX_KEY, JSON.stringify(state.fx)); } catch (e) {} }
   function saveTrips() {
-    try { localStorage.setItem(TRIPS_KEY(), JSON.stringify(state.trips)); } catch (e) { storageStatus.ok = false; }
+    try { appStore.setItem(TRIPS_KEY(), JSON.stringify(state.trips)); } catch (e) { storageStatus.ok = false; }
   }
   function currentTz() {
     try { return Intl.DateTimeFormat().resolvedOptions().timeZone || ''; } catch (e) { return ''; }
   }
   function homeTz() {
     try {
-      var h = localStorage.getItem(HOME_TZ_KEY);
-      if (!h) { h = currentTz(); if (h) localStorage.setItem(HOME_TZ_KEY, h); }
+      var h = appStore.getItem(HOME_TZ_KEY);
+      if (!h) { h = currentTz(); if (h) appStore.setItem(HOME_TZ_KEY, h); }
       return h || '';
     } catch (e) { return ''; }
   }
@@ -1095,6 +1133,7 @@
   async function prepareOffline(trip, onStep) {
     var report = function (m) { if (onStep) onStep(m); };
     var problems = [];
+    if (borrowedMode) return { status: await offlineStatus(trip), problems: ['Offline preparation is switched off in Not my computer mode.'] };
     try {
       if ('serviceWorker' in navigator) {
         report('Setting up offline support…');
@@ -1128,12 +1167,12 @@
     } catch (e) {}
     var st = await offlineStatus(trip);
     if (st.rate && st.app && st.reader) {
-      try { localStorage.setItem('ledger.prepared.' + (trip ? trip.id : 'x'), String(Date.now())); } catch (e) {}
+      try { appStore.setItem('ledger.prepared.' + (trip ? trip.id : 'x'), String(Date.now())); } catch (e) {}
     }
     return { status: st, problems: problems };
   }
   function wasPrepared(trip) {
-    try { return !!localStorage.getItem('ledger.prepared.' + trip.id); } catch (e) { return false; }
+    try { return !!appStore.getItem('ledger.prepared.' + trip.id); } catch (e) { return false; }
   }
 
   // Words in a purchase description that mean a category, e.g. "ica" -> Mat.
@@ -1145,23 +1184,23 @@
 
   function loadState() {
     try {
-      var rawEntries = localStorage.getItem(STORE_KEY());
+      var rawEntries = appStore.getItem(STORE_KEY());
       state.entries = rawEntries ? JSON.parse(rawEntries) : [];
     } catch (e) { state.entries = []; }
     try {
-      var rawAllowance = localStorage.getItem(ALLOWANCE_KEY());
+      var rawAllowance = appStore.getItem(ALLOWANCE_KEY());
       state.allowance = rawAllowance !== null ? parseFloat(rawAllowance) : null;
     } catch (e) { state.allowance = null; }
     try {
-      var rawLastSaved = localStorage.getItem(LAST_SAVED_KEY());
+      var rawLastSaved = appStore.getItem(LAST_SAVED_KEY());
       storageStatus.lastSaved = rawLastSaved ? parseInt(rawLastSaved, 10) : null;
     } catch (e) { storageStatus.lastSaved = null; }
     try {
-      var rawCats = localStorage.getItem(CATEGORIES_KEY());
+      var rawCats = appStore.getItem(CATEGORIES_KEY());
       state.categories = rawCats ? JSON.parse(rawCats) : DEFAULT_CATEGORIES.slice();
     } catch (e) { state.categories = DEFAULT_CATEGORIES.slice(); }
     try {
-      var rawRules = localStorage.getItem(CAT_RULES_KEY());
+      var rawRules = appStore.getItem(CAT_RULES_KEY());
       if (rawRules === null) {
         state.catRules = STARTER_RULES.filter(function (r) { return state.categories.indexOf(r[1]) !== -1; })
           .map(function (r) { return { text: r[0], category: r[1] }; });
@@ -1172,24 +1211,24 @@
       }
     } catch (e) { state.catRules = []; }
     try {
-      var rawTrips = localStorage.getItem(TRIPS_KEY());
+      var rawTrips = appStore.getItem(TRIPS_KEY());
       var parsedTrips = rawTrips ? JSON.parse(rawTrips) : [];
       state.trips = Array.isArray(parsedTrips) ? parsedTrips.filter(function (x) { return x && typeof x.id === 'string' && typeof x.name === 'string' && typeof x.currency === 'string'; }) : [];
     } catch (e) { state.trips = []; }
     loadFx();
     try {
-      var rawStart = localStorage.getItem(MONTH_START_KEY());
+      var rawStart = appStore.getItem(MONTH_START_KEY());
       state.monthStartDay = rawStart !== null ? parseInt(rawStart, 10) : 1;
       if (isNaN(state.monthStartDay) || state.monthStartDay < 1 || state.monthStartDay > 31) state.monthStartDay = 1;
     } catch (e) { state.monthStartDay = 1; }
     try {
-      var rawBuckets = localStorage.getItem(BUCKETS_KEY());
+      var rawBuckets = appStore.getItem(BUCKETS_KEY());
       state.buckets = rawBuckets ? JSON.parse(rawBuckets) : { trackingStart: null, funTarget: null, funNote: '', settlements: [], transfers: [] };
     } catch (e) { state.buckets = { trackingStart: null, funTarget: null, funNote: '', settlements: [], transfers: [] }; }
     try {
-      if (!localStorage.getItem(BUCKET_MODEL_MIGRATION_KEY())) {
+      if (!appStore.getItem(BUCKET_MODEL_MIGRATION_KEY())) {
         migrateBucketsToPeriodModel();
-        localStorage.setItem(BUCKET_MODEL_MIGRATION_KEY(), '1');
+        appStore.setItem(BUCKET_MODEL_MIGRATION_KEY(), '1');
       }
     } catch (e) {}
     if (state.buckets.funTarget === undefined) state.buckets.funTarget = null;
@@ -1197,15 +1236,15 @@
     if (!state.buckets.settlements) state.buckets.settlements = [];
     if (!Array.isArray(state.buckets.transfers)) state.buckets.transfers = [];
     try {
-      var rawBadges = localStorage.getItem(BADGES_KEY());
+      var rawBadges = appStore.getItem(BADGES_KEY());
       state.badges = rawBadges ? JSON.parse(rawBadges) : [];
     } catch (e) { state.badges = []; }
     try {
-      var rawDeleted = localStorage.getItem(DELETED_IDS_KEY());
+      var rawDeleted = appStore.getItem(DELETED_IDS_KEY());
       state.deletedIds = rawDeleted ? JSON.parse(rawDeleted) : [];
     } catch (e) { state.deletedIds = []; }
     try {
-      var rawOneDrive = localStorage.getItem(ONEDRIVE_KEY);
+      var rawOneDrive = appStore.getItem(ONEDRIVE_KEY);
       var od = rawOneDrive ? JSON.parse(rawOneDrive) : null;
       if (od) {
         oneDrive.clientId = od.clientId || null;
@@ -1223,18 +1262,20 @@
         oneDrive.hadShared = od.hadShared === true;
       }
     } catch (e) {}
+    if (!oneDrive.clientId) oneDrive.clientId = DEFAULT_CLIENT_ID;
+    if (borrowedMode) oneDrive.autoSignIn = false;
     try {
-      if (!localStorage.getItem(CATEGORY_MIGRATION_KEY())) {
+      if (!appStore.getItem(CATEGORY_MIGRATION_KEY())) {
         var addedNewCategory = false;
         NEW_CATEGORIES_V2.forEach(function (c) {
           if (state.categories.indexOf(c) === -1) { state.categories.push(c); addedNewCategory = true; }
         });
-        localStorage.setItem(CATEGORY_MIGRATION_KEY(), '1');
+        appStore.setItem(CATEGORY_MIGRATION_KEY(), '1');
         if (addedNewCategory) saveCategories();
       }
     } catch (e) {}
     try {
-      var rawMeta = localStorage.getItem(SETTINGS_META_KEY());
+      var rawMeta = appStore.getItem(SETTINGS_META_KEY());
       if (rawMeta) {
         var parsedMeta = JSON.parse(rawMeta);
         ['allowance', 'monthStartDay', 'fun', 'categories', 'rules', 'trips'].forEach(function (f) {
@@ -1259,64 +1300,64 @@
   }
   function saveEntries() {
     try {
-      localStorage.setItem(STORE_KEY(), JSON.stringify(state.entries));
+      appStore.setItem(STORE_KEY(), JSON.stringify(state.entries));
       storageStatus.ok = true;
       storageStatus.lastSaved = Date.now();
-      try { localStorage.setItem(LAST_SAVED_KEY(), String(storageStatus.lastSaved)); } catch (e2) {}
+      try { appStore.setItem(LAST_SAVED_KEY(), String(storageStatus.lastSaved)); } catch (e2) {}
     } catch (e) { storageStatus.ok = false; }
   }
 
   function saveAllowance() {
     try {
-      localStorage.setItem(ALLOWANCE_KEY(), String(state.allowance));
+      appStore.setItem(ALLOWANCE_KEY(), String(state.allowance));
       storageStatus.ok = true;
       storageStatus.lastSaved = Date.now();
-      try { localStorage.setItem(LAST_SAVED_KEY(), String(storageStatus.lastSaved)); } catch (e2) {}
+      try { appStore.setItem(LAST_SAVED_KEY(), String(storageStatus.lastSaved)); } catch (e2) {}
     } catch (e) { storageStatus.ok = false; }
   }
 
   function saveCategories() {
     try {
-      localStorage.setItem(CATEGORIES_KEY(), JSON.stringify(state.categories));
+      appStore.setItem(CATEGORIES_KEY(), JSON.stringify(state.categories));
       storageStatus.ok = true;
       storageStatus.lastSaved = Date.now();
-      try { localStorage.setItem(LAST_SAVED_KEY(), String(storageStatus.lastSaved)); } catch (e2) {}
+      try { appStore.setItem(LAST_SAVED_KEY(), String(storageStatus.lastSaved)); } catch (e2) {}
     } catch (e) { storageStatus.ok = false; }
   }
 
   function saveCatRules() {
-    try { localStorage.setItem(CAT_RULES_KEY(), JSON.stringify(state.catRules)); } catch (e) {}
+    try { appStore.setItem(CAT_RULES_KEY(), JSON.stringify(state.catRules)); } catch (e) {}
   }
 
   function saveMonthStartDay() {
     try {
-      localStorage.setItem(MONTH_START_KEY(), String(state.monthStartDay));
+      appStore.setItem(MONTH_START_KEY(), String(state.monthStartDay));
       storageStatus.ok = true;
       storageStatus.lastSaved = Date.now();
-      try { localStorage.setItem(LAST_SAVED_KEY(), String(storageStatus.lastSaved)); } catch (e2) {}
+      try { appStore.setItem(LAST_SAVED_KEY(), String(storageStatus.lastSaved)); } catch (e2) {}
     } catch (e) { storageStatus.ok = false; }
   }
 
   function saveBuckets() {
     try {
-      localStorage.setItem(BUCKETS_KEY(), JSON.stringify(state.buckets));
+      appStore.setItem(BUCKETS_KEY(), JSON.stringify(state.buckets));
       storageStatus.ok = true;
       storageStatus.lastSaved = Date.now();
-      try { localStorage.setItem(LAST_SAVED_KEY(), String(storageStatus.lastSaved)); } catch (e2) {}
+      try { appStore.setItem(LAST_SAVED_KEY(), String(storageStatus.lastSaved)); } catch (e2) {}
     } catch (e) { storageStatus.ok = false; }
   }
 
   function saveBadges() {
     try {
-      localStorage.setItem(BADGES_KEY(), JSON.stringify(state.badges));
+      appStore.setItem(BADGES_KEY(), JSON.stringify(state.badges));
       storageStatus.ok = true;
       storageStatus.lastSaved = Date.now();
-      try { localStorage.setItem(LAST_SAVED_KEY(), String(storageStatus.lastSaved)); } catch (e2) {}
+      try { appStore.setItem(LAST_SAVED_KEY(), String(storageStatus.lastSaved)); } catch (e2) {}
     } catch (e) { storageStatus.ok = false; }
   }
 
   function saveSettingsMeta() {
-    try { localStorage.setItem(SETTINGS_META_KEY(), JSON.stringify(state.settingsMeta)); } catch (e) {}
+    try { appStore.setItem(SETTINGS_META_KEY(), JSON.stringify(state.settingsMeta)); } catch (e) {}
   }
 
   function touchSetting(field) {
@@ -1325,12 +1366,12 @@
   }
 
   function saveDeletedIds() {
-    try { localStorage.setItem(DELETED_IDS_KEY(), JSON.stringify(state.deletedIds)); } catch (e) {}
+    try { appStore.setItem(DELETED_IDS_KEY(), JSON.stringify(state.deletedIds)); } catch (e) {}
   }
 
   function saveOneDriveConfig() {
     try {
-      localStorage.setItem(ONEDRIVE_KEY, JSON.stringify({
+      appStore.setItem(ONEDRIVE_KEY, JSON.stringify({
         clientId: oneDrive.clientId,
         refreshToken: oneDrive.refreshToken,
         remoteRef: oneDrive.remoteRef,
@@ -1361,6 +1402,12 @@
   // ---------------------------------------------------------------
   var ONEDRIVE_AUTHORITY = 'https://login.microsoftonline.com/consumers';
   var ONEDRIVE_SCOPES = 'Files.ReadWrite offline_access User.Read';
+  // Without offline_access Microsoft issues no long-lived refresh token, so the
+  // sign-in lasts about an hour and nothing usable is left on a borrowed computer.
+  function oneDriveScopes() { return borrowedMode ? 'Files.ReadWrite User.Read' : ONEDRIVE_SCOPES; }
+  var BORROWED_SESSION = 'session-only';
+  // Ledger's own app registration. The id is public; it also appears in every setup link.
+  var DEFAULT_CLIENT_ID = '1b6e7eb9-e971-42b4-bd83-ce92e4086666';
   var GRAPH_BASE = 'https://graph.microsoft.com/v1.0';
   var TOMBSTONE_MAX_AGE_MS = 180 * 86400000;
   var syncDebounceTimer = null;
@@ -1388,13 +1435,13 @@
 
   var SILENT_ATTEMPT_KEY = 'ledger.onedrive.silentAttempt.v1';
   function lastSilentAttempt() {
-    try { return parseInt(localStorage.getItem(SILENT_ATTEMPT_KEY), 10) || 0; } catch (e) { return 0; }
+    try { return parseInt(appStore.getItem(SILENT_ATTEMPT_KEY), 10) || 0; } catch (e) { return 0; }
   }
 
   async function startOneDriveLogin(opts) {
     if (!oneDrive.clientId) return;
     var silent = !!(opts && opts.silent);
-    if (silent) { try { localStorage.setItem(SILENT_ATTEMPT_KEY, String(Date.now())); } catch (e) {} }
+    if (silent) { try { appStore.setItem(SILENT_ATTEMPT_KEY, String(Date.now())); } catch (e) {} }
     var verifier = randomString(64);
     var challenge = await pkceChallengeFromVerifier(verifier);
     var loginState = randomString(24);
@@ -1407,7 +1454,7 @@
       response_type: 'code',
       redirect_uri: oneDriveRedirectUri(),
       response_mode: 'query',
-      scope: ONEDRIVE_SCOPES,
+      scope: oneDriveScopes(),
       code_challenge: challenge,
       code_challenge_method: 'S256',
       state: loginState
@@ -1421,6 +1468,7 @@
     oneDrive.accessToken = json.access_token;
     oneDrive.accessTokenExpiry = Date.now() + (json.expires_in ? json.expires_in * 1000 : 0) - 60000;
     if (json.refresh_token) { oneDrive.refreshToken = json.refresh_token; oneDrive.signInExpired = false; }
+    else if (borrowedMode && json.access_token) { oneDrive.refreshToken = BORROWED_SESSION; oneDrive.signInExpired = false; }
   }
 
   async function handleOneDriveRedirect() {
@@ -1456,7 +1504,7 @@
     try {
       var body = new URLSearchParams({
         client_id: oneDrive.clientId,
-        scope: ONEDRIVE_SCOPES,
+        scope: oneDriveScopes(),
         code: code,
         redirect_uri: oneDriveRedirectUri(),
         grant_type: 'authorization_code',
@@ -1480,11 +1528,20 @@
 
   async function getOneDriveAccessToken() {
     if (oneDrive.accessToken && Date.now() < oneDrive.accessTokenExpiry) return oneDrive.accessToken;
+    if (oneDrive.refreshToken === BORROWED_SESSION) {
+      // the hour is up: there is nothing to renew from, so sign in again
+      oneDrive.refreshToken = null;
+      oneDrive.accessToken = null;
+      oneDrive.signInExpired = true;
+      saveOneDriveConfig();
+      renderSignInBanner();
+      return null;
+    }
     if (!oneDrive.refreshToken || !oneDrive.clientId) return null;
     try {
       var body = new URLSearchParams({
         client_id: oneDrive.clientId,
-        scope: ONEDRIVE_SCOPES,
+        scope: oneDriveScopes(),
         refresh_token: oneDrive.refreshToken,
         grant_type: 'refresh_token'
       });
@@ -3135,10 +3192,10 @@
   }
 
   function loadCompareLevel() {
-    try { var v = parseInt(localStorage.getItem('ledger.ui.compare.v1'), 10); if (v === 0 || v === 1 || v === 2) return v; } catch (e) {}
+    try { var v = parseInt(appStore.getItem('ledger.ui.compare.v1'), 10); if (v === 0 || v === 1 || v === 2) return v; } catch (e) {}
     return 1;
   }
-  function saveCompareLevel(v) { try { localStorage.setItem('ledger.ui.compare.v1', String(v)); } catch (e) {} }
+  function saveCompareLevel(v) { try { appStore.setItem('ledger.ui.compare.v1', String(v)); } catch (e) {} }
 
   // The Compare switch (Month view): how many earlier periods the chart shows.
   function compareToggleHtml(available) {
@@ -3738,6 +3795,7 @@
     }
 
     renderTripCards();
+    renderBorrowedBar();
     var history = document.getElementById('history');
     history.innerHTML = '';
     var groups = groupByDay();
@@ -3746,6 +3804,16 @@
       empty.className = 'empty-state';
       empty.textContent = 'Nothing logged yet. Tap + to add your first expense.';
       history.appendChild(empty);
+      if (!borrowedMode && !oneDrive.refreshToken && !oneDrive.lastSyncedAt) {
+        var borrowLink = document.createElement('button');
+        borrowLink.type = 'button';
+        borrowLink.className = 'scan-link';
+        borrowLink.id = 'useBorrowed';
+        borrowLink.style.cssText = 'justify-content:center;margin:12px auto 0;';
+        borrowLink.textContent = 'Using someone else\u2019s computer?';
+        borrowLink.addEventListener('click', enterBorrowedMode);
+        history.appendChild(borrowLink);
+      }
       return;
     }
     groups.forEach(function (g) {
@@ -4127,7 +4195,7 @@
     return '<div class="diag-block">' +
       '<p class="hint" style="margin-bottom:6px;"><strong>Local storage:</strong> ' + okLine + '</p>' +
       '<p class="hint" style="margin-bottom:6px;">' + state.entries.length + ' ' + (state.entries.length === 1 ? 'entry' : 'entries') + ' \u00b7 last saved ' + formatTimestamp(storageStatus.lastSaved) + '</p>' +
-      '<p class="hint" style="margin-bottom:0;">Running as: ' + (isStandalone() ? 'standalone app (Home Screen)' : 'browser tab') + '</p>' +
+      '<p class="hint" style="margin-bottom:0;">Running as: ' + (borrowedMode ? 'not my computer (nothing is saved on this device)' : isStandalone() ? 'standalone app (Home Screen)' : 'browser tab') + '</p>' +
       '</div>' +
       '<button class="btn btn-secondary" id="exportCsvBtn" style="width:100%;margin-top:12px;">Export all entries as CSV</button>';
   }
@@ -4721,7 +4789,7 @@
     } else if (!connected) {
       if (oneDrive.signInExpired) html += '<p class="hint" style="color:var(--over);">Your Microsoft sign-in expired. Tap Connect to sign in again.</p>';
       html += '<button type="button" class="btn btn-secondary" id="oneDriveConnectBtn" style="width:100%;">Connect Microsoft account</button>' +
-        '<p class="hint" style="word-break:break-all;">Client ID: ' + oneDrive.clientId.replace(/[<>&"]/g, '') + '</p>' +
+        '<p class="hint" style="word-break:break-all;">Client ID: ' + oneDrive.clientId.replace(/[<>&"]/g, '') + (oneDrive.clientId === DEFAULT_CLIENT_ID ? ' (built in)' : '') + '</p>' +
         '<button type="button" class="scan-link" id="oneDriveShowQr" style="justify-content:flex-start;padding-left:0;">Show setup QR</button>' +
         '<button type="button" class="scan-link" id="oneDriveChangeClientId" style="justify-content:flex-start;padding-left:0;">Change Client ID</button>';
     } else {
@@ -5129,6 +5197,8 @@
           '<div id="setupInviteStatus" class="hint" style="margin-top:6px;"></div></div>'
         : '<p class="hint">To send the shared-folder invite from here, connect your Microsoft account on the Shared profile first. You can also invite under Settings as usual.</p>') +
       '<div class="qr-box">' + svg + '</div>' +
+      '<p class="hint" style="margin-top:10px;">Emergency link for a borrowed computer (save it in a note or an email to yourself): ' +
+      '<span style="word-break:break-all;">' + (window.location.origin + window.location.pathname + '#borrowed').replace(/&/g, '&amp;').replace(/</g, '&lt;') + '</span></p>' +
       '<p class="hint" id="setupLinkText" style="word-break:break-all;">' + link.replace(/&/g, '&amp;').replace(/</g, '&lt;') + '</p>' +
       '<div class="panel-actions"><button class="btn btn-secondary" id="setupQrBack">Back</button>' +
       '<button class="btn btn-primary" id="setupCopyBtn">Copy setup link</button></div>';
@@ -5171,7 +5241,7 @@
   // Creating a new shared Ledger is only for the owner's very first time. On a
   // device that has used someone else's Ledger, or that has a setup code waiting,
   // it would split the family into two separate lists, so it is not offered.
-  function mayCreateLedger() { return !oneDrive.hadShared && !oneDrive.pendingRef; }
+  function mayCreateLedger() { return !borrowedMode && !oneDrive.hadShared && !oneDrive.pendingRef; }
 
   function createLedgerMarkup() {
     if (!mayCreateLedger()) {
@@ -5294,7 +5364,7 @@
     if (PROFILES.indexOf(profile) === -1 || profile === activeProfile) { closePanel(); return; }
     activeProfile = profile;
     profileEpoch++;
-    try { localStorage.setItem(ACTIVE_PROFILE_KEY, profile); } catch (e) {}
+    try { appStore.setItem(ACTIVE_PROFILE_KEY, profile); } catch (e) {}
     closePanel();
     loadState();
     state.view = 'history';
@@ -6076,6 +6146,7 @@
         ? { workerPath: absUrl('vendor/tesseract/worker.min.js'), corePath: absUrl('vendor/tesseract/'), langPath: absUrl('vendor/tesseract/lang/'), gzip: true, workerBlobURL: false }
         : {};
       readerOpts.logger = null;
+      if (borrowedMode) readerOpts.cacheMethod = 'none';
       worker = await window.Tesseract.createWorker('swe', 1, Object.assign(readerOpts, {
         logger: function (m) {
           if (m && m.status === 'recognizing text') showScanStatus('Reading text… ' + Math.round(m.progress * 100) + '%');
@@ -6181,10 +6252,94 @@
   // ---------------------------------------------------------------
   var firstSyncActive = false;
 
+  // ---- Not my computer: the bar, signing out, and the idle timer ----
+  function renderBorrowedBar() {
+    var el = document.getElementById('borrowedBar');
+    if (!el) return;
+    if (!borrowedMode) { el.hidden = true; return; }
+    el.hidden = false;
+    var connected = !!oneDrive.refreshToken;
+    el.innerHTML = '<span><b>Not my computer.</b> Nothing is saved on this device.</span>' +
+      (connected
+        ? '<button type="button" id="borrowedOut">Sign out and clear this computer</button>'
+        : '<button type="button" id="borrowedIn">Sign in with Microsoft</button>');
+    var out = document.getElementById('borrowedOut');
+    if (out) out.addEventListener('click', signOutAndClear);
+    var inn = document.getElementById('borrowedIn');
+    if (inn) inn.addEventListener('click', function () { startOneDriveLogin(); });
+  }
+
+  // Clear everything this visit left, then sign out of Microsoft too.
+  async function signOutAndClear() {
+    stopIdleWatch();
+    try { window.sessionStorage.clear(); } catch (e) {}
+    try {
+      if (window.caches) {
+        var keys = await caches.keys();
+        await Promise.all(keys.filter(function (k) { return /^ledger-/.test(k); }).map(function (k) { return caches.delete(k); }));
+      }
+    } catch (e) {}
+    try {
+      if (navigator.serviceWorker && navigator.serviceWorker.getRegistrations) {
+        var regs = await navigator.serviceWorker.getRegistrations();
+        await Promise.all(regs.map(function (r) { return r.unregister(); }));
+      }
+    } catch (e) {}
+    try { window.sessionStorage.setItem(SIGNED_OUT_KEY, '1'); } catch (e) {}
+    window.location.assign(ONEDRIVE_AUTHORITY + '/oauth2/v2.0/logout?post_logout_redirect_uri=' + encodeURIComponent(oneDriveRedirectUri()));
+  }
+
+  // Borrow this computer for a while, not forever: 15 minutes without a tap or a key signs out.
+  var IDLE_LIMIT_MS = 15 * 60 * 1000;
+  var IDLE_WARN_MS = 14 * 60 * 1000;
+  var lastActive = Date.now();
+  var idleTimer = null;
+  function hideIdleWarning() { var w = document.getElementById('idleWarn'); if (w) w.remove(); }
+  function noteActivity() { lastActive = Date.now(); hideIdleWarning(); }
+  function checkIdle() {
+    var idle = Date.now() - lastActive;
+    if (idle >= IDLE_LIMIT_MS) { signOutAndClear(); return; }
+    if (idle >= IDLE_WARN_MS && !document.getElementById('idleWarn')) {
+      var w = document.createElement('div');
+      w.id = 'idleWarn';
+      w.className = 'idle-warn';
+      w.innerHTML = '<span>Signing out in a minute because nothing has happened.</span><button type="button" id="idleStay">Stay signed in</button>';
+      document.body.appendChild(w);
+    }
+  }
+  function startIdleWatch() {
+    if (!borrowedMode || idleTimer) return;
+    ['pointerdown', 'keydown', 'touchstart', 'scroll'].forEach(function (ev) { document.addEventListener(ev, noteActivity, { passive: true, capture: true }); });
+    document.addEventListener('visibilitychange', checkIdle);
+    idleTimer = setInterval(checkIdle, 5000);
+  }
+  function stopIdleWatch() { if (idleTimer) { clearInterval(idleTimer); idleTimer = null; } }
+
+  // On a fresh device the person can say it is someone else's computer.
+  async function enterBorrowedMode() {
+    try {
+      Object.keys(window.localStorage).filter(function (k) { return k.indexOf('ledger.') === 0; })
+        .forEach(function (k) { window.localStorage.removeItem(k); });
+    } catch (e) {}
+    try {
+      if (window.caches) {
+        var keys = await caches.keys();
+        await Promise.all(keys.filter(function (k) { return /^ledger-/.test(k); }).map(function (k) { return caches.delete(k); }));
+      }
+      if (navigator.serviceWorker && navigator.serviceWorker.getRegistrations) {
+        var regs = await navigator.serviceWorker.getRegistrations();
+        await Promise.all(regs.map(function (r) { return r.unregister(); }));
+      }
+    } catch (e) {}
+    try { window.sessionStorage.setItem(BORROWED_KEY, '1'); } catch (e) {}
+    window.location.reload();
+  }
+
   function renderSignInBanner() {
     var el = document.getElementById('signInBanner');
     if (!el) return;
-    el.hidden = !(oneDrive.clientId && !oneDrive.refreshToken && oneDrive.signInExpired);
+    el.hidden = !(oneDrive.clientId && !oneDrive.refreshToken && oneDrive.signInExpired) || borrowedMode;
+    renderBorrowedBar();
   }
 
   // At app start only: if the Microsoft sign-in has expired (web-page apps
@@ -6277,7 +6432,7 @@
   // --- init ---
   migrateToProfiles();
   try {
-    var storedProfile = localStorage.getItem(ACTIVE_PROFILE_KEY);
+    var storedProfile = appStore.getItem(ACTIVE_PROFILE_KEY);
     if (storedProfile && PROFILES.indexOf(storedProfile) !== -1) activeProfile = storedProfile;
   } catch (e) {}
   loadState();
@@ -6290,9 +6445,10 @@
   else runStartupPrompts();
   initScanning();
   if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
-    navigator.serviceWorker.register('sw.js').catch(function () {});
+    if (!borrowedMode) navigator.serviceWorker.register('sw.js').catch(function () {});
   }
   maybeAutoUpdateRates();
+  startIdleWatch();
   handleOneDriveRedirect().then(function (handledRedirect) {
     if (firstSyncActive) { firstSyncActive = false; finishFirstSync(); }
     else if (!handledRedirect) startupSync();
