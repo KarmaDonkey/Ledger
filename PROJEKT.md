@@ -111,9 +111,10 @@ personlig lista som bara synkas mellan ens egna enheter.
 - Klicka aldrig "Uppgradera" i Azure. Azure-krediten är slut men appregistreringar är
   gratis och Ledger fungerar.
 - Gemensamma regler finns i `KarmaDonkey/projekt-nav` (`konventioner/gemensamt.md`,
-  `konventioner/familjeappar.md`).
-- Arbetsgrenen är `claude/ledger-expense-tracker-yn4yg2`. GitHub raderar den när en
-  pull request slås ihop. Skapa om den med en vanlig `git push -u` (tvingad push är blockerad).
+  `konventioner/familjeappar.md`) och OneDrive-mönstret i `monster/onedrive.md`.
+- Varje session har sin egen arbetsgren (`claude/…`), som står i sessionens instruktioner.
+  GitHub raderar grenen när en pull request slås ihop. Skapa om den från senaste `main` med en
+  vanlig `git push -u` (tvingad push är blockerad).
 - Samordnarsessionen (projekt-nav) kan skicka meddelanden till Ledger-sessionen, men
   Ledger-sessionen har inget verktyg för att svara. Jag får klistra in svar.
 
@@ -178,6 +179,6 @@ personlig lista som bara synkas mellan ens egna enheter.
 
 - **Familjeappar** `KarmaDonkey/Familjeappar`: startsidan med brickan till Ledger.
 - **Shoppinglistan** `KarmaDonkey/Shoppinglist`: synkar via Supabase i stället.
-- **Abroad** `KarmaDonkey/Abroad`: ska använda Ledgers OneDrive-lösning.
+- **Abroad** `KarmaDonkey/Abroad`: använder Ledgers OneDrive-lösning och appregistrering.
 - **Föreningsbokföring** `KarmaDonkey/forening-bokforing`: samma OneDrive-mönster.
 - **projekt-nav** `KarmaDonkey/projekt-nav`: översikt och samordning av alla projekt.
