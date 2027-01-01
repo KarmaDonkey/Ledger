@@ -123,11 +123,13 @@ personlig lista som bara synkas mellan ens egna enheter.
   inte är samma som det jag synkar OneDrive med. **Vilket konto står inte här** (repot
   är publikt). Se min anteckning och projekt-nav. Tenant-länkar och entra.microsoft.com
   fungerade inte; det som fungerade var portal.azure.com i ett privat fönster med rätt konto.
-- Redirect-adresser i registreringen (Single-page application): Ledgers egen adress.
-  Abroads (`https://karmadonkey.github.io/Abroad/`) ska läggas till; det är **inte
-  bekräftat** att det är gjort. Microsofts utloggning återvänder till Ledgers egen adress.
+- Redirect-adresser i registreringen (Ensidesprogram / Single-page application),
+  bekräftat med skärmdump 2027-01-01: Ledgers egen adress, Abroad
+  (`https://karmadonkey.github.io/Abroad/`), Headspace (`…/Headspace/`) och den gemensamma
+  inloggningssidan (`…/Familjeappar/auth.html`). Ta inte bort någon av dem. Microsofts
+  utloggning återvänder till Ledgers egen adress.
 - Behörighet som används: `Files.ReadWrite User.Read`, plus `offline_access` utom i
-  läget "Inte min dator". Abroad har bett om `Files.ReadWrite.All`: be dem förklara, Ledger klarar sig med den smalare.
+  läget "Inte min dator". Abroad använder `Files.ReadWrite.All`; se punkten om dotterns konto under Öppna frågor.
 
 ## Öppna frågor och sådant som är halvgjort
 
@@ -136,8 +138,17 @@ personlig lista som bara synkas mellan ens egna enheter.
   konto**. Oklart om hennes konto kommer åt mappen via id innan hon öppnat
   inbjudningsmejlet. Headspace provar en annan väg (delningslänk via `/shares/…`). Jämför
   när de är testade och behåll den enklaste för henne.
-- **Abroad** ska använda samma registrering och samma mappstruktur. Inget gjort i Ledger för det.
-- **Delad inloggning mellan familjeapparna** (en inloggning för alla) har bara diskuterats, inget byggt.
+- **Behörighet för dotterns konto (kontrollera om hennes test misslyckas):** Ledger ber bara om
+  `Files.ReadWrite`, som enligt Microsoft gäller den inloggades egna filer. Att öppna en mapp i
+  någon annans OneDrive via id kan kräva `Files.ReadWrite.All` (som Abroad använder). Det är
+  inte bekräftat hur det fungerar för privata Microsoft-konton. Får hon 403 eller 404 på den
+  delade mappen är detta det första att pröva. Att lägga till behörigheten gör att alla måste
+  godkänna inloggningen på nytt.
+- **Abroad** använder Ledgers registrering sedan v2.0 och mappstrukturen `FamilyApps/` sedan v2.1,
+  med samma setup-länk (`#setup=…&folder=…`). Inget kvar att göra i Ledger för det.
+- **Gemensam inloggningssida:** `Familjeappar/auth.html` finns sedan Familjeappar v1.8 och är testad
+  på iPhone (Safari och hemskärmsapp). Den är till för nya appar. **Ledger behåller sin egen
+  inloggning** enligt `konventioner/familjeappar.md`; byt bara om jag ber om det.
 - Tester saknas i repot (se ovan). Överväg att lägga Playwright-testerna i en `tests/`-mapp.
 
 ## Kända fel och begränsningar
